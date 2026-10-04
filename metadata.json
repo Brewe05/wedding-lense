@@ -1,0 +1,11 @@
+{
+  "name": "Remix The Wedding Lens",
+  "description": "A digital disposable camera and guestbook for weddings. Capture moments, record messages, and share the story of the couple.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

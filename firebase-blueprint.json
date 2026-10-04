@@ -1,0 +1,186 @@
+{
+  "entities": {
+    "app_versions": {
+      "title": "App Version",
+      "description": "Metadata for a specific version of the app",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "createdAt"]
+    },
+    "settings": {
+      "title": "Settings",
+      "description": "Settings for a specific app version",
+      "type": "object",
+      "properties": {
+        "photoLimit": {
+          "type": "number",
+          "description": "Maximum number of photos per guest"
+        },
+        "theme": {
+          "type": "object",
+          "properties": {
+            "primaryColor": { "type": "string" },
+            "backgroundColor": { "type": "string" },
+            "textColor": { "type": "string" },
+            "fontStyle": { "type": "string" },
+            "headingUnderline": { "type": "string" },
+            "backgroundImageUrl": { "type": "string" },
+            "backgroundBlur": { "type": "number" },
+            "backgroundOpacity": { "type": "number" },
+            "darkPrimaryColor": { "type": "string" },
+            "darkBackgroundColor": { "type": "string" },
+            "darkTextColor": { "type": "string" },
+            "autoDarkMode": { "type": "boolean" }
+          }
+        },
+        "galleryStyle": {
+          "type": "string",
+          "enum": ["list", "slideshow"],
+          "description": "How the story gallery is displayed"
+        },
+        "layout": {
+          "type": "object",
+          "description": "Custom layout positions for UI elements"
+        }
+      },
+      "required": ["photoLimit"]
+    },
+    "guests": {
+      "title": "Guest",
+      "description": "Information about a wedding guest",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Guest's name"
+        },
+        "letter": {
+          "type": "string",
+          "description": "A small wedding letter for the couple"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the guest joined"
+        }
+      },
+      "required": ["name", "createdAt"]
+    },
+    "photos": {
+      "title": "Photo",
+      "description": "A photo taken by a guest",
+      "type": "object",
+      "properties": {
+        "guestId": {
+          "type": "string",
+          "description": "ID of the guest who took the photo"
+        },
+        "guestName": {
+          "type": "string",
+          "description": "Name of the guest (denormalized)"
+        },
+        "url": {
+          "type": "string",
+          "description": "URL of the image (base64 or storage link)"
+        },
+        "challenge": {
+          "type": "string",
+          "description": "The AI challenge this photo fulfills"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the photo was taken"
+        }
+      },
+      "required": ["guestId", "url", "createdAt"]
+    },
+    "stories": {
+      "title": "Story",
+      "description": "A story about the couple uploaded by the admin",
+      "type": "object",
+      "properties": {
+        "imageUrl": {
+          "type": "string",
+          "description": "URL of the story image"
+        },
+        "text": {
+          "type": "string",
+          "description": "The story text"
+        },
+        "order": {
+          "type": "number",
+          "description": "Display order"
+        },
+        "rotation": {
+          "type": "number",
+          "description": "Rotation in degrees"
+        },
+        "scale": {
+          "type": "number",
+          "description": "Scale factor"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the story was added"
+        }
+      },
+      "required": ["imageUrl", "text", "order", "createdAt"]
+    },
+    "guestbook": {
+      "title": "Guestbook Entry",
+      "description": "Audio message and transcription from a guest",
+      "type": "object",
+      "properties": {
+        "guestId": {
+          "type": "string",
+          "description": "ID of the guest"
+        },
+        "audioUrl": {
+          "type": "string",
+          "description": "URL of the audio message"
+        },
+        "transcription": {
+          "type": "string",
+          "description": "Gemini-transcribed text"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the entry was created"
+        }
+      },
+      "required": ["guestId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "apps/{appId}": {
+      "schema": "app_versions",
+      "description": "App version metadata"
+    },
+    "apps/{appId}/settings/config": {
+      "schema": "settings",
+      "description": "Settings for this app version"
+    },
+    "apps/{appId}/guests/{guestId}": {
+      "schema": "guests",
+      "description": "Individual guest profiles"
+    },
+    "apps/{appId}/photos/{photoId}": {
+      "schema": "photos",
+      "description": "Photos captured by guests"
+    },
+    "apps/{appId}/stories/{storyId}": {
+      "schema": "stories",
+      "description": "The couple's story gallery"
+    },
+    "apps/{appId}/guestbook/{entryId}": {
+      "schema": "guestbook",
+      "description": "Audio guestbook entries"
+    }
+  }
+}

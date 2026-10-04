@@ -1,0 +1,134 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: apps
+    // Document ID: appId
+    // Fields:
+    //   - name: string (required)
+    //   - createdAt: string (ISO 8601)
+    //
+    // Collection: apps/{appId}/settings
+    // Document ID: config
+    // Fields:
+    //   - photoLimit: number (required)
+    //   - theme: map (optional)
+    //   - galleryStyle: string (enum: list, slideshow)
+    //   - layout: map (optional)
+    //
+    // Collection: apps/{appId}/guests
+    // Document ID: guestId
+    // Fields:
+    //   - name: string (required, 1-100 chars)
+    //   - letter: string (optional)
+    //   - createdAt: string (ISO 8601)
+    //
+    // Collection: apps/{appId}/photos
+    // Document ID: photoId
+    // Fields:
+    //   - guestId: string (required)
+    //   - guestName: string (optional)
+    //   - url: string (required, max 5MB)
+    //   - challenge: string (optional)
+    //   - createdAt: string (ISO 8601)
+    //
+    // Collection: apps/{appId}/stories
+    // Document ID: storyId
+    // Fields:
+    //   - imageUrl: string (required)
+    //   - text: string (required)
+    //   - order: number (required)
+    //   - rotation: number (optional)
+    //   - scale: number (optional)
+    //   - createdAt: string (ISO 8601)
+    //
+    // Collection: apps/{appId}/guestbook
+    // Document ID: entryId
+    // Fields:
+    //   - guestId: string (required)
+    //   - audioUrl: string (optional)
+    //   - transcription: string (optional)
+    //   - createdAt: string (ISO 8601)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isAdmin() {
+      return isAuthenticated() && 
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+         (request.auth.token.email == "whatswatt.co.za@gmail.com" && request.auth.token.email_verified == true) ||
+         (request.auth.token.email == "brentwelsford@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    function isValidString(val, min, max) {
+      return val is string && val.size() >= min && val.size() <= max;
+    }
+
+    function isValidTimestamp(val) {
+      return val is string && val.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z$");
+    }
+
+    // ===============================================================
+    // Apps & Subcollections
+    // ===============================================================
+    
+    match /apps/{appId} {
+      allow read: if true;
+      allow write: if isAdmin();
+
+      // Settings
+      match /settings/config {
+        allow read: if true;
+        allow write: if isAdmin();
+      }
+
+      // Guests
+      match /guests/{guestId} {
+        allow read: if true;
+        allow create: if isValidString(request.resource.data.name, 1, 100) &&
+                        isValidTimestamp(request.resource.data.createdAt);
+        allow update, delete: if isAdmin();
+      }
+
+      // Photos
+      match /photos/{photoId} {
+        allow read: if true;
+        allow create: if isValidString(request.resource.data.url, 1, 5242880) && // 5MB limit
+                        isValidTimestamp(request.resource.data.createdAt);
+        allow update, delete: if isAdmin();
+      }
+
+      // Stories
+      match /stories/{storyId} {
+        allow read: if true;
+        allow write: if isAdmin();
+      }
+
+      // Guestbook
+      match /guestbook/{entryId} {
+        allow read: if true;
+        allow create: if isValidTimestamp(request.resource.data.createdAt);
+        allow update, delete: if isAdmin();
+      }
+    }
+
+    // ===============================================================
+    // Users (for RBAC)
+    // ===============================================================
+    match /users/{userId} {
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      allow write: if isAdmin();
+    }
+  }
+}
