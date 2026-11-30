@@ -1,11 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BookHeart, Camera, Check, Heart, Home, Loader2, LogIn, LogOut, Mic, QrCode, Settings as SettingsIcon } from 'lucide-react';
-import { collection, doc, onSnapshot, orderBy, query, setDoc } from 'firebase/firestore';
+import { collection, collectionGroup, doc, onSnapshot, orderBy, query, setDoc, where } from 'firebase/firestore';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 
 import { auth, db } from './firebase';
-import { isAdminEmail, resolveSettings } from './defaults';
+import { isOwnerEmail, resolveSettings } from './defaults';
 import { applyTheme, isNightNow } from './theme';
 import type { AppVersion, Guest, GuestbookEntry, LayoutConfig, Photo, Settings, Story, View } from './types';
 import { cn, guestUrl, store, uid } from './lib/utils';
@@ -40,11 +40,14 @@ export default function App() {
   const appIdRef = useRef(appId);
   const [view, setView] = useState<View>(viewFromHash);
 
-  // Signed-in Google account, and whether it is an admin (owner or added in Settings → Admins).
+  // Signed-in Google account. Owners are admins of every event; anyone else is an
+  // admin only of the events the owners added them to (myEvents).
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [adminStatus, setAdminStatus] = useState<'none' | 'checking' | 'yes'>('none');
-  const isAdmin = !!authUser && adminStatus === 'yes';
+  const [myEvents, setMyEvents] = useState<string[]>([]);
+  const isOwner = !!authUser && isOwnerEmail(authUser.email);
+  const isAdmin = !!authUser && adminStatus === 'yes' && (isOwner || myEvents.includes(appId));
   const user = isAdmin ? authUser : null;
 
   // Last known settings are cached on the device so the right design shows instantly.
@@ -100,15 +103,16 @@ export default function App() {
     [],
   );
 
-  // Owners are admins straight away. Anyone else needs a document in admins/{email};
-  // it is watched live, so removing someone signs them out immediately.
+  // Owners are admins straight away. Anyone else is looked up in every event's
+  // admins list; it is watched live, so removing someone takes effect immediately.
   useEffect(() => {
     const email = authUser?.email?.toLowerCase();
+    setMyEvents([]);
     if (!authUser || !email) {
       setAdminStatus('none');
       return;
     }
-    if (isAdminEmail(email)) {
+    if (isOwnerEmail(email)) {
       setAdminStatus('yes');
       return;
     }
@@ -116,25 +120,26 @@ export default function App() {
     let wasAdmin = false;
     const deny = (message: string) => {
       setAdminStatus('none');
+      setMyEvents([]);
       toast(message, 'error');
       signOut(auth).catch(() => undefined);
     };
     const denyMessage = () =>
-      wasAdmin ? 'Your admin access was removed by another admin.' : `${authUser.email} is not an admin account for this wedding.`;
+      wasAdmin ? 'Your admin access was removed.' : `${authUser.email} is not an admin of any wedding here. Ask the owners to add you.`;
     return onSnapshot(
-      doc(db, 'admins', email),
+      query(collectionGroup(db, 'admins'), where('email', '==', email)),
       (snap) => {
-        // A "missing" answer from the phone's cache may be out of date: wait for the server.
-        const fromCache = snap.metadata.fromCache;
-        if (snap.exists()) {
+        const events = snap.docs.map((d) => d.ref.parent.parent?.id).filter((id): id is string => !!id);
+        if (events.length) {
           wasAdmin = true;
+          setMyEvents(events);
           setAdminStatus('yes');
-        } else if (!fromCache) {
+        } else if (!snap.metadata.fromCache) {
+          // A "none" answer from the phone's cache may be out of date: wait for the server.
           deny(denyMessage());
         }
       },
       (err) => {
-        // Not allowed to read the admin list means this account is not an admin.
         if ((err as { code?: string }).code === 'permission-denied') deny(denyMessage());
         else deny('Could not check your admin access. Check your internet connection and sign in again.');
       },
@@ -266,19 +271,48 @@ export default function App() {
     };
   }, [appId, isAdmin]);
 
+  // Events this person may open: all of them for owners, their own for event admins.
+  const myEventsKey = myEvents.join(',');
   useEffect(() => {
-    if (!isAdmin) return;
-    return onSnapshot(
-      collection(db, 'apps'),
-      (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as AppVersion);
-        if (!list.some((a) => a.id === 'default')) list.push({ id: 'default', name: 'Main wedding', createdAt: '' });
-        list.sort((a, b) => (a.id === 'default' ? -1 : b.id === 'default' ? 1 : a.createdAt.localeCompare(b.createdAt)));
-        setApps(list);
-      },
-      (err) => reportError(err, 'Could not load the list of weddings'),
+    const sortApps = (list: AppVersion[]) =>
+      [...list].sort((a, b) => (a.id === 'default' ? -1 : b.id === 'default' ? 1 : (a.createdAt || '').localeCompare(b.createdAt || '')));
+    if (isOwner && adminStatus === 'yes') {
+      return onSnapshot(
+        collection(db, 'apps'),
+        (snap) => {
+          const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as AppVersion);
+          if (!list.some((a) => a.id === 'default')) list.push({ id: 'default', name: 'Main wedding', createdAt: '' });
+          setApps(sortApps(list));
+        },
+        (err) => reportError(err, 'Could not load the list of weddings'),
+      );
+    }
+    const ids = myEventsKey ? myEventsKey.split(',') : [];
+    if (!ids.length) {
+      setApps([]);
+      return;
+    }
+    const found = new Map<string, AppVersion>(ids.map((id) => [id, { id, name: id === 'default' ? 'Main wedding' : id, createdAt: '' }]));
+    setApps(sortApps([...found.values()]));
+    const unsubs = ids.map((id) =>
+      onSnapshot(
+        doc(db, 'apps', id),
+        (snap) => {
+          if (snap.exists()) found.set(id, { id, ...snap.data() } as AppVersion);
+          setApps(sortApps([...found.values()]));
+        },
+        () => undefined,
+      ),
     );
-  }, [isAdmin]);
+    return () => unsubs.forEach((u) => u());
+  }, [isOwner, adminStatus, myEventsKey]);
+
+  // A couple who signs in is taken to their own event (they cannot open the others).
+  useEffect(() => {
+    if (isOwner || !myEvents.length || myEvents.includes(appId)) return;
+    if (view === 'admin') switchApp(myEvents.includes('default') ? 'default' : myEvents[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOwner, myEventsKey, appId, view]);
 
   const switchApp = (id: string) => {
     flushSettings();
@@ -485,9 +519,10 @@ export default function App() {
                     onShowQR={() => setShowQR(true)}
                     onSignOut={adminLogout}
                     drive={drive}
+                    isOwner={isOwner}
                   />
                 </Suspense>
-              ) : authReady && adminStatus !== 'checking' ? (
+              ) : authReady && adminStatus !== 'checking' && !(adminStatus === 'yes' && myEvents.length) ? (
                 <AdminLogin onLogin={adminLogin} />
               ) : (
                 <Spinner />

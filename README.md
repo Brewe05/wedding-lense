@@ -37,9 +37,16 @@ Open <https://console.firebase.google.com> with the Google account that owns it.
    Publish.
    *(Or from a terminal: `npx firebase-tools login` then `npx firebase-tools deploy --only firestore:rules`.)*
 
-**Admins:** any signed-in admin can add or remove other admins in **Dashboard → Settings → Admins**.
-The two permanent **owners** (who can never be removed) are listed in two places — keep them the same:
-`ADMIN_EMAILS` in [`src/defaults.ts`](src/defaults.ts) and `isOwner()` in [`firestore.rules`](firestore.rules).
+**Owners and event admins:**
+- The two **owners** see every event, create and remove events (Dashboard → Settings → Weddings / Events)
+  and add or remove each event's admins (Settings → Admins of "…"). They are listed in two places —
+  keep them the same: `ADMIN_EMAILS` in [`src/defaults.ts`](src/defaults.ts) and `isOwner()` in
+  [`firestore.rules`](firestore.rules).
+- **Event admins** (the couple) sign in with Couple login and go straight to their own event: design,
+  texts, story, photos, messages and their own Google Drive. They cannot see other events.
+- Logging in looks the person up across all events, which needs the index in
+  [`firestore.indexes.json`](firestore.indexes.json): deploy it with
+  `npx firebase-tools deploy --only firestore`.
 
 <details>
 <summary>Want to use your own, new Firebase project instead?</summary>

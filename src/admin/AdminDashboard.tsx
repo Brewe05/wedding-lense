@@ -29,6 +29,8 @@ export interface AdminProps {
   onShowQR: () => void;
   onSignOut: () => void;
   drive: DriveSync;
+  /** Owners manage events and each event's admins; event admins only see their own event. */
+  isOwner: boolean;
 }
 
 type Tab = 'design' | 'text' | 'story' | 'photos' | 'messages' | 'settings';
@@ -101,6 +103,7 @@ export default function AdminDashboard(props: AdminProps) {
           onShowQR={props.onShowQR}
           onSignOut={props.onSignOut}
           drive={props.drive}
+          isOwner={props.isOwner}
         />
       )}
     </motion.div>

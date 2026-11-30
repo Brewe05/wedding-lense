@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { deleteDoc, doc, setDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocs, setDoc } from 'firebase/firestore';
 import { Layers, Link2, LogOut, QrCode, Settings as SettingsIcon, Trash2 } from 'lucide-react';
 import { db } from '../firebase';
 import { DEFAULT_SETTINGS } from '../defaults';
@@ -21,10 +21,17 @@ interface Props {
   onShowQR: () => void;
   onSignOut: () => void;
   drive: DriveSync;
+  isOwner: boolean;
 }
 
-export function SettingsTab({ appId, apps, settings, userEmail, patchSettings, onSwitchApp, onShowQR, onSignOut, drive }: Props) {
+const EMAIL_RE = /^[^@\s/]+@[^@\s/]+\.[^@\s/]+$/;
+
+export function SettingsTab({ appId, apps, settings, userEmail, patchSettings, onSwitchApp, onShowQR, onSignOut, drive, isOwner }: Props) {
   const [newName, setNewName] = useState('');
+  const [newAdmin, setNewAdmin] = useState('');
+  const newAdminEmail = newAdmin.trim().toLowerCase();
+  const newAdminOk = !newAdminEmail || EMAIL_RE.test(newAdminEmail);
+  const appName = apps.find((a) => a.id === appId)?.name ?? (appId === 'default' ? 'Main wedding' : appId);
   const [limit, setLimit] = useDraft(String(settings.photoLimit), (v) => {
     const n = parseInt(v, 10);
     if (n >= 1) patchSettings((s) => ({ ...s, photoLimit: Math.min(1000, n) }));
@@ -33,25 +40,35 @@ export function SettingsTab({ appId, apps, settings, userEmail, patchSettings, o
 
   const createApp = async () => {
     const name = newName.trim();
-    if (!name) return;
+    if (!name || !newAdminOk) return;
     const id = uid().slice(0, 10).toLowerCase();
     try {
-      await setDoc(doc(db, 'apps', id), { name, createdAt: new Date().toISOString() });
+      const now = new Date().toISOString();
+      await setDoc(doc(db, 'apps', id), { name, createdAt: now });
       await setDoc(doc(db, `apps/${id}/settings/config`), DEFAULT_SETTINGS);
+      if (newAdminEmail) {
+        await setDoc(doc(db, `apps/${id}/admins/${newAdminEmail}`), { email: newAdminEmail, addedBy: userEmail.toLowerCase(), addedAt: now });
+      }
       setNewName('');
+      setNewAdmin('');
       onSwitchApp(id);
-      toast(`Created "${name}" and switched to it`, 'success');
+      toast(`Created "${name}" and switched to it${newAdminEmail ? `. ${newAdminEmail} can now sign in to manage it.` : ''}`, 'success');
     } catch (err) {
       reportError(err, 'Could not create the wedding');
     }
   };
 
-  const removeApp = (id: string) =>
-    deleteDoc(doc(db, 'apps', id))
-      .then(() => {
-        if (id === appId) onSwitchApp('default');
-      })
-      .catch((err) => reportError(err, 'Could not remove the wedding'));
+  // Removing an event also removes its admins, so the couple loses access to it.
+  const removeApp = async (id: string) => {
+    try {
+      const admins = await getDocs(collection(db, `apps/${id}/admins`));
+      await Promise.all(admins.docs.map((d) => deleteDoc(d.ref)));
+      await deleteDoc(doc(db, 'apps', id));
+      if (id === appId) onSwitchApp('default');
+    } catch (err) {
+      reportError(err, 'Could not remove the wedding');
+    }
+  };
 
   return (
     <div className="space-y-8">
@@ -83,7 +100,7 @@ export function SettingsTab({ appId, apps, settings, userEmail, patchSettings, o
 
       <DriveCard drive={drive} />
 
-      <AdminsCard userEmail={userEmail} />
+      <AdminsCard appId={appId} appName={appName} userEmail={userEmail} isOwner={isOwner} />
 
       <Card title="Invite Link" icon={<Link2 size={20} />}>
         <div className="flex flex-wrap gap-2 items-center">
@@ -95,22 +112,38 @@ export function SettingsTab({ appId, apps, settings, userEmail, patchSettings, o
         <p className="text-[11px] font-sans text-warm-muted">Print the QR code on table cards so guests can join with their phone camera.</p>
       </Card>
 
-      <Card title="Separate Weddings / Events" icon={<Layers size={20} />}>
+      {(isOwner || apps.length > 1) && (
+      <Card title={isOwner ? 'Weddings / Events' : 'Your Events'} icon={<Layers size={20} />}>
         <p className="text-xs font-sans text-warm-muted -mt-3">
-          Each one has its own photos, messages, story and design, with its own invite link. Most couples only need the main one.
+          {isOwner
+            ? "Each event has its own photos, messages, story, design, Google Drive and invite link. Only you (the owners) can see this list. Add the couple's Google email so they can sign in and manage their own event."
+            : 'You are an admin of these events. Switch to edit another one.'}
         </p>
-        <div className="flex gap-2">
-          <input
-            type="text"
-            placeholder="New event name (e.g. Rehearsal Dinner)"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            className={cn(inputClass, 'flex-1')}
-          />
-          <button onClick={createApp} disabled={!newName.trim()} className={cn(smallBtn, 'bg-warm-olive text-on-primary')}>
-            Create
-          </button>
-        </div>
+        {isOwner && (
+          <div className="space-y-2">
+            <input
+              type="text"
+              placeholder="New event name (e.g. Sarah & Tom's Wedding)"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              className={inputClass}
+            />
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="email"
+                inputMode="email"
+                placeholder="Couple's Google email (optional, can add later)"
+                value={newAdmin}
+                onChange={(e) => setNewAdmin(e.target.value)}
+                className={cn(inputClass, 'flex-1 min-w-[220px]')}
+              />
+              <button onClick={createApp} disabled={!newName.trim() || !newAdminOk} className={cn(smallBtn, 'bg-warm-olive text-on-primary')}>
+                Create event
+              </button>
+            </div>
+            {!newAdminOk && <p className="text-[11px] font-sans text-red-500">Type a full email address.</p>}
+          </div>
+        )}
         <div className="grid gap-2">
           {apps.map((a) => (
             <div key={a.id} className="flex justify-between items-center gap-3 p-4 rounded-btn bg-warm-cream">
@@ -129,7 +162,7 @@ export function SettingsTab({ appId, apps, settings, userEmail, patchSettings, o
                 >
                   {appId === a.id ? 'Active' : 'Switch'}
                 </button>
-                {a.id !== 'default' && (
+                {isOwner && a.id !== 'default' && (
                   <ConfirmButton onConfirm={() => removeApp(a.id)} confirmLabel="Remove?" className="p-1 text-red-400 hover:bg-red-50 rounded-lg" title="Remove from list">
                     <Trash2 size={16} />
                   </ConfirmButton>
@@ -139,6 +172,7 @@ export function SettingsTab({ appId, apps, settings, userEmail, patchSettings, o
           ))}
         </div>
       </Card>
+      )}
 
       <div className="flex flex-wrap justify-between items-center gap-4 text-xs font-sans text-warm-muted">
         <span>Signed in as {userEmail}</span>

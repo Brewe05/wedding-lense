@@ -1,13 +1,14 @@
 import type { ContentSettings, FontKey, Settings, ThemeSettings } from './types';
 
 /**
- * Permanent owners: always admins and can never be removed.
- * More admins are added in Dashboard → Settings → Admins (stored in admins/{email}).
+ * Owners: admins of every event, the only ones who can create/remove events
+ * and add/remove each event's admins. They can never be removed.
+ * Event admins (the couples) are stored in apps/{appId}/admins/{email}.
  * Keep this list in sync with isOwner() in firestore.rules.
  */
 export const ADMIN_EMAILS = ['whatswatt.co.za@gmail.com', 'brentwelsford@gmail.com'];
 
-export function isAdminEmail(email: string | null | undefined): boolean {
+export function isOwnerEmail(email: string | null | undefined): boolean {
   return !!email && ADMIN_EMAILS.includes(email.toLowerCase());
 }
 

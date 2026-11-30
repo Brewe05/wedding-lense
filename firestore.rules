@@ -4,14 +4,20 @@ rules_version = '2';
 // Publish them in Firebase console → Firestore Database → Rules
 // (or run `npx firebase-tools deploy --only firestore:rules`).
 //
-// Admins: the owners listed in isOwner() plus documents in admins/{email}.
+// Who can do what:
+//   Owners (isOwner below)      every event: create/remove events, add/remove each event's admins,
+//                                and everything an event admin can do.
+//   Event admins                 only their own event: design, texts, story, photos, messages.
+//                                Listed in apps/{appId}/admins/{email}, managed by the owners.
+//   Guests (no sign-in)          read the design/story, add photos and messages.
 //
 // Data model (everything lives under apps/{appId}, "default" is the main wedding):
-//   apps/{appId}                      { name, createdAt }                      admin only
-//   apps/{appId}/settings/config      design, text and options                 everyone reads, admin writes
-//   apps/{appId}/stories/{id}         { imageUrl, text, order, ... }           everyone reads, admin writes
-//   apps/{appId}/guests/{id}          { name, letter, createdAt }              guests create, admin reads
-//   apps/{appId}/photos/{id}          { guestId, guestName, url, ... }         guests create, admin reads
+//   apps/{appId}                      { name, createdAt }                      owners
+//   apps/{appId}/admins/{email}       { email, addedBy, addedAt }              owners write, event admins read
+//   apps/{appId}/settings/config      design, text and options                 everyone reads, event admins write
+//   apps/{appId}/stories/{id}         { imageUrl, text, order, ... }           everyone reads, event admins write
+//   apps/{appId}/guests/{id}          { name, letter, createdAt }              guests create, event admins read
+//   apps/{appId}/photos/{id}          { guestId, guestName, url, ... }         guests create, event admins read
 //   apps/{appId}/guestbook/{id}       { guestName, message, hasAudio, ... }    guests create, everyone reads
 //   apps/{appId}/guestbookAudio/{id}  { data, createdAt }                      guests create, everyone reads
 //
@@ -25,20 +31,24 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.email_verified == true;
     }
 
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+
     // Permanent owners, who can never be removed.
     // Keep this list in sync with ADMIN_EMAILS in src/defaults.ts
     function isOwner() {
       return signedInEmail()
-        && request.auth.token.email.lower() in [
+        && myEmail() in [
           'whatswatt.co.za@gmail.com',
           'brentwelsford@gmail.com'
         ];
     }
 
-    // Owners, plus anyone an admin added in Dashboard → Settings → Admins.
-    function isAdmin() {
+    // Owners, plus the admins the owners added to this event.
+    function isEventAdmin(appId) {
       return isOwner()
-        || (signedInEmail() && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower())));
+        || (signedInEmail() && exists(/databases/$(database)/documents/apps/$(appId)/admins/$(myEmail())));
     }
 
     function isString(val, min, max) {
@@ -53,53 +63,57 @@ service cloud.firestore {
       return val is string && val.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z$');
     }
 
-    // Extra admins: admins/{lower-case email} { email, addedBy, addedAt }.
-    // Only a signed-in admin can see, add or remove them.
-    match /admins/{email} {
-      allow read: if isAdmin();
-      allow create: if isAdmin()
-        && email == email.lower()
-        && email.matches('^[^@\\s/]+@[^@\\s/]+\\.[^@\\s/]+$')
-        && request.resource.data.keys().hasOnly(['email', 'addedBy', 'addedAt'])
-        && request.resource.data.email == email
-        && request.resource.data.addedBy == request.auth.token.email.lower()
-        && isTimestamp(request.resource.data.addedAt);
-      allow update: if false;
-      allow delete: if isAdmin();
+    // Lets a signed-in person find the events they are an admin of
+    // (a query on all "admins" lists for their own email).
+    match /{path=**}/admins/{email} {
+      allow read: if signedInEmail() && resource.data.email == myEmail();
     }
 
     match /apps/{appId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow read: if isEventAdmin(appId);
+      allow write: if isOwner();
+
+      match /admins/{email} {
+        allow read: if isEventAdmin(appId);
+        allow create: if isOwner()
+          && email == email.lower()
+          && email.matches('^[^@\\s/]+@[^@\\s/]+\\.[^@\\s/]+$')
+          && request.resource.data.keys().hasOnly(['email', 'addedBy', 'addedAt'])
+          && request.resource.data.email == email
+          && request.resource.data.addedBy == myEmail()
+          && isTimestamp(request.resource.data.addedAt);
+        allow update: if false;
+        allow delete: if isOwner();
+      }
 
       match /settings/{docId} {
         allow read: if true;
-        allow write: if isAdmin();
+        allow write: if isEventAdmin(appId);
       }
 
       match /stories/{storyId} {
         allow read: if true;
-        allow write: if isAdmin();
+        allow write: if isEventAdmin(appId);
       }
 
       // Guest sign-ups, including their private note for the couple.
       match /guests/{guestId} {
-        allow read: if isAdmin();
+        allow read: if isEventAdmin(appId);
         allow create: if isString(request.resource.data.name, 1, 100)
           && optString(request.resource.data, 'letter', 5000)
           && isTimestamp(request.resource.data.createdAt);
-        allow update, delete: if isAdmin();
+        allow update, delete: if isEventAdmin(appId);
       }
 
       // Disposable-camera photos: only the couple can see them.
       match /photos/{photoId} {
-        allow read: if isAdmin();
+        allow read: if isEventAdmin(appId);
         allow create: if isString(request.resource.data.guestId, 1, 64)
           && isString(request.resource.data.guestName, 1, 100)
           && isString(request.resource.data.url, 1, 1000000)
           && optString(request.resource.data, 'challenge', 500)
           && isTimestamp(request.resource.data.createdAt);
-        allow update, delete: if isAdmin();
+        allow update, delete: if isEventAdmin(appId);
       }
 
       // Guestbook messages (text). Voice notes live in guestbookAudio.
@@ -109,14 +123,14 @@ service cloud.firestore {
           && isString(request.resource.data.guestName, 1, 100)
           && optString(request.resource.data, 'message', 5000)
           && isTimestamp(request.resource.data.createdAt);
-        allow update, delete: if isAdmin();
+        allow update, delete: if isEventAdmin(appId);
       }
 
       match /guestbookAudio/{entryId} {
         allow read: if true;
         allow create: if isString(request.resource.data.data, 1, 1000000)
           && isTimestamp(request.resource.data.createdAt);
-        allow update, delete: if isAdmin();
+        allow update, delete: if isEventAdmin(appId);
       }
     }
   }
