@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { deleteDoc, doc, setDoc } from 'firebase/firestore';
-import { Check, Copy, ExternalLink, HardDrive, Layers, Link2, Loader2, LogOut, QrCode, Settings as SettingsIcon, Trash2 } from 'lucide-react';
-import driveScript from '../../google-drive/Code.gs?raw';
+import { Layers, Link2, LogOut, QrCode, Settings as SettingsIcon, Trash2 } from 'lucide-react';
 import { db } from '../firebase';
 import { DEFAULT_SETTINGS } from '../defaults';
-import type { AppVersion, DriveSettings, Settings } from '../types';
-import { callDrive } from '../lib/drive';
+import type { AppVersion, Settings } from '../types';
+import type { DriveSync } from '../lib/useDriveSync';
 import { reportError, toast } from '../lib/toast';
 import { cn, guestUrl, uid } from '../lib/utils';
 import { Card, ConfirmButton, inputClass, smallBtn, Toggle, useDraft } from './fields';
 import { AdminsCard } from './AdminsCard';
+import { DriveCard } from './DriveCard';
 
 interface Props {
   appId: string;
@@ -20,9 +20,10 @@ interface Props {
   onSwitchApp: (id: string) => void;
   onShowQR: () => void;
   onSignOut: () => void;
+  drive: DriveSync;
 }
 
-export function SettingsTab({ appId, apps, settings, userEmail, patchSettings, onSwitchApp, onShowQR, onSignOut }: Props) {
+export function SettingsTab({ appId, apps, settings, userEmail, patchSettings, onSwitchApp, onShowQR, onSignOut, drive }: Props) {
   const [newName, setNewName] = useState('');
   const [limit, setLimit] = useDraft(String(settings.photoLimit), (v) => {
     const n = parseInt(v, 10);
@@ -80,9 +81,9 @@ export function SettingsTab({ appId, apps, settings, userEmail, patchSettings, o
         </div>
       </Card>
 
-      <AdminsCard userEmail={userEmail} />
+      <DriveCard drive={drive} />
 
-      <DriveCard settings={settings} patchSettings={patchSettings} />
+      <AdminsCard userEmail={userEmail} />
 
       <Card title="Invite Link" icon={<Link2 size={20} />}>
         <div className="flex flex-wrap gap-2 items-center">
@@ -146,115 +147,5 @@ export function SettingsTab({ appId, apps, settings, userEmail, patchSettings, o
         </button>
       </div>
     </div>
-  );
-}
-
-function DriveCard({ settings, patchSettings }: { settings: Settings; patchSettings: (fn: (s: Settings) => Settings) => void }) {
-  const d = settings.drive;
-  const setDrive = (patch: Partial<DriveSettings>) => patchSettings((s) => ({ ...s, drive: { ...s.drive, ...patch } }));
-  const [url, setUrl] = useDraft(d.url, (v) => setDrive({ url: v.trim() }));
-  const [testing, setTesting] = useState(false);
-  const [folder, setFolder] = useState<{ name: string; url: string } | null>(null);
-
-  const copyScript = async () => {
-    let key = d.key;
-    if (!key) {
-      key = uid().slice(0, 16);
-      setDrive({ key });
-    }
-    const code = driveScript.replace("var SECRET_KEY = 'change-me';", `var SECRET_KEY = '${key}';`);
-    try {
-      await navigator.clipboard.writeText(code);
-      toast('Script copied (with your secret key inside). Paste it into script.google.com.', 'success');
-    } catch {
-      toast('Could not copy automatically. The script is in the google-drive folder of the project.', 'error');
-    }
-  };
-
-  const test = async () => {
-    setTesting(true);
-    setFolder(null);
-    try {
-      const res = await callDrive(url, { action: 'ping', key: d.key }, 30_000);
-      setFolder({ name: res.folder ?? 'Wedding Lens Photos', url: res.url ?? '' });
-      toast('Connected to Google Drive!', 'success');
-    } catch (err) {
-      toast(`Google Drive test failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
-    } finally {
-      setTesting(false);
-    }
-  };
-
-  const urlLooksRight = /^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(url.trim());
-  const steps = [
-    <>Press <b>Copy setup script</b> below.</>,
-    <>
-      Open{' '}
-      <a href="https://script.google.com/home/projects/create" target="_blank" rel="noreferrer" className="underline text-warm-olive">
-        script.google.com
-      </a>{' '}
-      (signed in with the Google account whose Drive should get the photos). Delete what is in the editor and paste.
-    </>,
-    <>Click <b>Deploy → New deployment</b>, pick type <b>Web app</b>, set <b>Execute as: Me</b> and <b>Who has access: Anyone</b>, then <b>Deploy</b> and allow the permissions.</>,
-    <>Copy the <b>Web app URL</b> (ends with <code>/exec</code>), paste it below and press <b>Test connection</b>.</>,
-    <>Switch on <b>Copy new photos to Google Drive</b>.</>,
-  ];
-
-  return (
-    <Card title="Google Drive" icon={<HardDrive size={20} />}>
-      <p className="text-xs font-sans text-warm-muted -mt-3">
-        Every photo guests take is also saved (already compressed) into a <b>Wedding Lens Photos</b> folder in your Google Drive. Free, no
-        API keys. Photos stay in the dashboard too, as a backup.
-      </p>
-      <ol className="space-y-2 text-sm font-sans list-decimal pl-5">
-        {steps.map((s, i) => (
-          <li key={i}>{s}</li>
-        ))}
-      </ol>
-      <div className="flex flex-wrap gap-2">
-        <button onClick={copyScript} className={cn(smallBtn, 'bg-warm-olive text-on-primary')}>
-          <Copy size={14} /> Copy setup script
-        </button>
-      </div>
-      <label className="space-y-2 block">
-        <span className="text-[11px] uppercase tracking-widest font-sans font-bold text-warm-muted">Web app URL</span>
-        <input
-          type="url"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder="https://script.google.com/macros/s/.../exec"
-          className={cn(inputClass, 'font-mono text-xs')}
-        />
-        {url && !urlLooksRight && <span className="block text-[11px] font-sans text-red-500">This should start with https://script.google.com/macros/s/ and end with /exec</span>}
-      </label>
-      <p className="text-[11px] font-sans text-warm-muted">
-        Secret key: <code className="font-mono">{d.key || '(created when you copy the script)'}</code>. It is already inside the copied script, so there is
-        nothing to type.
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <button onClick={test} disabled={!urlLooksRight || !d.key || testing} className={cn(smallBtn, 'bg-warm-cream text-warm-olive border border-warm-olive/20')}>
-          {testing ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Test connection
-        </button>
-        {folder?.url && (
-          <a href={folder.url} target="_blank" rel="noreferrer" className={cn(smallBtn, 'bg-warm-cream text-warm-olive')}>
-            <ExternalLink size={14} /> Open "{folder.name}"
-          </a>
-        )}
-      </div>
-      <div className="pt-4 border-t border-warm-olive/10">
-        <Toggle
-          label="Copy new photos to Google Drive"
-          description="Phones without signal keep the photo and send it later. Use Photos → Copy missing to Drive to fill any gaps."
-          checked={d.enabled}
-          onChange={(v) => {
-            if (v && (!urlLooksRight || !d.key)) {
-              toast('Paste the Web app URL (and copy the script) first.', 'info');
-              return;
-            }
-            setDrive({ enabled: v });
-          }}
-        />
-      </div>
-    </Card>
   );
 }

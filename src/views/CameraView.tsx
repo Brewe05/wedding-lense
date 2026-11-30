@@ -6,7 +6,6 @@ import { db } from '../firebase';
 import { DraggableElement } from '../components/DraggableElement';
 import type { Guest, LayoutConfig, Settings, View } from '../types';
 import { compressToDataUrl, fileToDataUrl } from '../lib/media';
-import { driveFileName, driveReady, queueDriveUpload } from '../lib/drive';
 import { reportError, toast } from '../lib/toast';
 import { cn } from '../lib/utils';
 
@@ -117,16 +116,7 @@ export function CameraView({ appId, settings, guest, count, editable, onCountCha
       onCountChange(-1);
       reportError(err, 'A photo could not be uploaded');
     });
-    // Copy to the couple's Google Drive (also queued if there is no signal).
-    if (driveReady(settings.drive)) {
-      void queueDriveUpload(settings.drive, {
-        id: photoRef.id,
-        event: appId,
-        name: driveFileName({ id: photoRef.id, guestName: guest.name, createdAt }),
-        data: dataUrl,
-        description: [guest.name, challenge].filter(Boolean).join(' · '),
-      });
-    }
+    // The couple's dashboard copies it to their Google Drive (see lib/useDriveSync).
     if (!navigator.onLine) {
       toast("You're offline. Your photo is saved on this phone and will upload when you have signal.", 'info');
     }

@@ -10,7 +10,7 @@ import { applyTheme, isNightNow } from './theme';
 import type { AppVersion, Guest, GuestbookEntry, LayoutConfig, Photo, Settings, Story, View } from './types';
 import { cn, guestUrl, store, uid } from './lib/utils';
 import { reportError, toast } from './lib/toast';
-import { startDriveQueue } from './lib/drive';
+import { useDriveSync } from './lib/useDriveSync';
 import { Toaster } from './components/Toaster';
 import { QRModal } from './components/QRModal';
 import { WelcomeOverlay, type InstallPromptEvent } from './components/WelcomeOverlay';
@@ -335,8 +335,15 @@ export default function App() {
   const night = isNightNow(settings.theme, new Date(clock));
   useEffect(() => applyTheme(settings, night), [settings, night]);
 
-  // ---------- Google Drive copies waiting on this phone ----------
-  useEffect(() => startDriveQueue(), []);
+  // ---------- Copy photos to the couple's Google Drive (while an admin is signed in) ----------
+  const drive = useDriveSync({
+    user,
+    appId,
+    appName: apps.find((a) => a.id === appId)?.name ?? appId,
+    photos,
+    settings,
+    patchSettings,
+  });
 
   // ---------- "Add to home screen" ----------
   useEffect(() => {
@@ -477,6 +484,7 @@ export default function App() {
                     onNavigate={navigate}
                     onShowQR={() => setShowQR(true)}
                     onSignOut={adminLogout}
+                    drive={drive}
                   />
                 </Suspense>
               ) : authReady && adminStatus !== 'checking' ? (

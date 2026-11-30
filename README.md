@@ -11,7 +11,7 @@ Guests scan a QR code, type their name, and can:
 As the couple (admin) you can change **everything**: colours (day and night), fonts, text size,
 corner roundness, background picture, every piece of text, the layout (drag blocks around), and
 even add your own CSS. You can see and download all photos (as a zip), voice notes and messages.
-Optionally every photo is also copied, compressed, into a folder in **your Google Drive**.
+Optionally every photo is also copied, compressed, into a folder in **your own Google Drive**.
 
 No AI and no paid APIs. The site is plain files hosted free on **GitHub Pages**; photos and
 messages are stored in a free **Firebase Firestore** database (the "Spark" free plan is enough —
@@ -61,22 +61,16 @@ The Firebase web config is not a secret – it is safe to be public. Security co
 
 ### 3. Google Drive copies (optional, recommended)
 
-Every photo can also be saved into a **Wedding Lens Photos** folder in your Google Drive, using a
-tiny free Google Apps Script that runs on your own account (no API keys, no billing).
+Every photo can also be saved into a **Wedding Lens Photos** folder in the Google Drive of a couple
+login. Sign in with that account → Dashboard → **Settings → Google Drive** → **Connect Google Drive**
+→ allow access in Google's window. The app only gets access to the files it creates itself
+(`drive.file`), nothing else in your Drive. (The Google Drive API must be enabled in the Firebase
+project's Google Cloud project; it is for `wedding-lense-c9a50`.)
 
-1. Dashboard → **Settings → Google Drive** → **Copy setup script** (your secret key is put in it for you).
-2. Open <https://script.google.com> with the Google account whose Drive should get the photos →
-   New project → delete everything → paste.
-3. **Deploy → New deployment → Web app**, *Execute as:* **Me**, *Who has access:* **Anyone** → Deploy →
-   allow the permissions (Google may warn the app is unverified: *Advanced → Go to project*; it is
-   your own script).
-4. Copy the **Web app URL** (ends with `/exec`), paste it into the dashboard, press **Test connection**,
-   then switch on **Copy new photos to Google Drive**.
-
-Photos taken without signal are kept on the guest's phone and sent later. Dashboard → Photos →
-**Copy missing to Drive** fills any gaps (e.g. photos taken before Drive was set up); it skips
-photos that are already there, so it is safe to press again. The script source is
-[`google-drive/Code.gs`](google-drive/Code.gs).
+Google only gives a website Drive access while the person is on it, for about an hour at a time, so
+copying runs while that couple's dashboard is open and catches up on anything missing the next time
+(press **Reconnect** when it says paused). Photos are always kept in the dashboard as well. Other
+events go into a sub-folder named after the event.
 
 ---
 

@@ -141,12 +141,10 @@ export interface LayoutConfig {
 }
 
 export interface DriveSettings {
-  /** Copy every new photo to Google Drive. */
+  /** Copy guest photos to the couple's Google Drive. */
   enabled: boolean;
-  /** Web app URL of the Apps Script in google-drive/Code.gs */
-  url: string;
-  /** Must match SECRET_KEY in the Apps Script. */
-  key: string;
+  /** The couple login (Google email) whose Drive gets the photos. */
+  account: string;
 }
 
 export interface Settings {

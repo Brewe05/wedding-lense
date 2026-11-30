@@ -133,7 +133,7 @@ export const DEFAULT_SETTINGS: Settings = {
   content: DEFAULT_CONTENT,
   layout: {},
   layoutVersion: 2,
-  drive: { enabled: false, url: '', key: '' },
+  drive: { enabled: false, account: '' },
 };
 
 /** Ready-made looks the admin can apply with one tap (colours + fonts only). */
@@ -237,9 +237,8 @@ export function resolveSettings(raw: unknown): Settings {
     layout: r.layoutVersion === 2 && r.layout && typeof r.layout === 'object' ? r.layout : {},
     layoutVersion: 2,
     drive: {
-      enabled: r.drive?.enabled === true,
-      url: typeof r.drive?.url === 'string' ? r.drive.url : '',
-      key: typeof r.drive?.key === 'string' ? r.drive.key : '',
+      enabled: r.drive?.enabled === true && typeof r.drive?.account === 'string' && r.drive.account !== '',
+      account: typeof r.drive?.account === 'string' ? r.drive.account.toLowerCase() : '',
     },
   };
 }

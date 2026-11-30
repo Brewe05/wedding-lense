@@ -3,6 +3,8 @@ import { motion } from 'motion/react';
 import { BookHeart, Image as ImageIcon, MessageSquare, Palette, Settings as SettingsIcon, Type } from 'lucide-react';
 import type { AppVersion, Guest, GuestbookEntry, Photo, Settings, Story, View } from '../types';
 import { cn, store } from '../lib/utils';
+import type { DriveSync } from '../lib/useDriveSync';
+import { DriveBanner } from './DriveCard';
 import { DesignTab } from './DesignTab';
 import { MessagesTab } from './MessagesTab';
 import { PhotosTab } from './PhotosTab';
@@ -26,6 +28,7 @@ export interface AdminProps {
   onNavigate: (v: View) => void;
   onShowQR: () => void;
   onSignOut: () => void;
+  drive: DriveSync;
 }
 
 type Tab = 'design' | 'text' | 'story' | 'photos' | 'messages' | 'settings';
@@ -53,6 +56,8 @@ export default function AdminDashboard(props: AdminProps) {
         <h2 className="text-4xl font-serif italic text-warm-olive">Dashboard</h2>
         <p className="text-[11px] uppercase tracking-widest font-sans font-bold text-warm-muted">Editing: {appName}</p>
       </div>
+
+      <DriveBanner drive={props.drive} onOpenSettings={() => setTab('settings')} />
 
       <div className="sticky top-[76px] z-30 -mx-2 px-2 py-2 bg-warm-cream/90 backdrop-blur-md overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div className="flex gap-2 w-max">
@@ -83,7 +88,7 @@ export default function AdminDashboard(props: AdminProps) {
       )}
       {tab === 'text' && <TextTab settings={props.settings} patchSettings={props.patchSettings} />}
       {tab === 'story' && <StoryTab appId={props.appId} stories={props.stories} />}
-      {tab === 'photos' && <PhotosTab appId={props.appId} photos={props.photos} drive={props.settings.drive} />}
+      {tab === 'photos' && <PhotosTab appId={props.appId} photos={props.photos} />}
       {tab === 'messages' && <MessagesTab appId={props.appId} guests={props.guests} entries={props.guestbook} />}
       {tab === 'settings' && (
         <SettingsTab
@@ -95,6 +100,7 @@ export default function AdminDashboard(props: AdminProps) {
           onSwitchApp={props.onSwitchApp}
           onShowQR={props.onShowQR}
           onSignOut={props.onSignOut}
+          drive={props.drive}
         />
       )}
     </motion.div>
