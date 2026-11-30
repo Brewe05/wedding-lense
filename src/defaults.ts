@@ -1,8 +1,9 @@
 import type { ContentSettings, FontKey, Settings, ThemeSettings } from './types';
 
 /**
- * Google accounts that may open the admin dashboard.
- * Keep this list in sync with isAdmin() in firestore.rules.
+ * Permanent owners: always admins and can never be removed.
+ * More admins are added in Dashboard → Settings → Admins (stored in admins/{email}).
+ * Keep this list in sync with isOwner() in firestore.rules.
  */
 export const ADMIN_EMAILS = ['whatswatt.co.za@gmail.com', 'brentwelsford@gmail.com'];
 

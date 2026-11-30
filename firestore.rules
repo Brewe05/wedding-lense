@@ -4,6 +4,8 @@ rules_version = '2';
 // Publish them in Firebase console → Firestore Database → Rules
 // (or run `npx firebase-tools deploy --only firestore:rules`).
 //
+// Admins: the owners listed in isOwner() plus documents in admins/{email}.
+//
 // Data model (everything lives under apps/{appId}, "default" is the main wedding):
 //   apps/{appId}                      { name, createdAt }                      admin only
 //   apps/{appId}/settings/config      design, text and options                 everyone reads, admin writes
@@ -19,14 +21,24 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function signedInEmail() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    // Permanent owners, who can never be removed.
     // Keep this list in sync with ADMIN_EMAILS in src/defaults.ts
-    function isAdmin() {
-      return request.auth != null
-        && request.auth.token.email_verified == true
+    function isOwner() {
+      return signedInEmail()
         && request.auth.token.email.lower() in [
           'whatswatt.co.za@gmail.com',
           'brentwelsford@gmail.com'
         ];
+    }
+
+    // Owners, plus anyone an admin added in Dashboard → Settings → Admins.
+    function isAdmin() {
+      return isOwner()
+        || (signedInEmail() && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower())));
     }
 
     function isString(val, min, max) {
@@ -39,6 +51,21 @@ service cloud.firestore {
 
     function isTimestamp(val) {
       return val is string && val.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z$');
+    }
+
+    // Extra admins: admins/{lower-case email} { email, addedBy, addedAt }.
+    // Only a signed-in admin can see, add or remove them.
+    match /admins/{email} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && email == email.lower()
+        && email.matches('^[^@\\s/]+@[^@\\s/]+\\.[^@\\s/]+$')
+        && request.resource.data.keys().hasOnly(['email', 'addedBy', 'addedAt'])
+        && request.resource.data.email == email
+        && request.resource.data.addedBy == request.auth.token.email.lower()
+        && isTimestamp(request.resource.data.addedAt);
+      allow update: if false;
+      allow delete: if isAdmin();
     }
 
     match /apps/{appId} {

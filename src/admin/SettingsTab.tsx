@@ -9,6 +9,7 @@ import { callDrive } from '../lib/drive';
 import { reportError, toast } from '../lib/toast';
 import { cn, guestUrl, uid } from '../lib/utils';
 import { Card, ConfirmButton, inputClass, smallBtn, Toggle, useDraft } from './fields';
+import { AdminsCard } from './AdminsCard';
 
 interface Props {
   appId: string;
@@ -78,6 +79,8 @@ export function SettingsTab({ appId, apps, settings, userEmail, patchSettings, o
           />
         </div>
       </Card>
+
+      <AdminsCard userEmail={userEmail} />
 
       <DriveCard settings={settings} patchSettings={patchSettings} />
 

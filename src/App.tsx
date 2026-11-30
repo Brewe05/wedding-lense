@@ -40,9 +40,12 @@ export default function App() {
   const appIdRef = useRef(appId);
   const [view, setView] = useState<View>(viewFromHash);
 
-  const [user, setUser] = useState<User | null>(null);
+  // Signed-in Google account, and whether it is an admin (owner or added in Settings → Admins).
+  const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const isAdmin = !!user && isAdminEmail(user.email);
+  const [adminStatus, setAdminStatus] = useState<'none' | 'checking' | 'yes'>('none');
+  const isAdmin = !!authUser && adminStatus === 'yes';
+  const user = isAdmin ? authUser : null;
 
   // Last known settings are cached on the device so the right design shows instantly.
   const [settings, setSettings] = useState<Settings>(() => resolveSettings(store.get(keys.settings(initialAppId), null)));
@@ -91,22 +94,57 @@ export default function App() {
   useEffect(
     () =>
       onAuthStateChanged(auth, (u) => {
-        if (u && !isAdminEmail(u.email)) {
-          toast(`${u.email} is not an admin account for this wedding.`, 'error');
-          signOut(auth).catch(() => undefined);
-          setUser(null);
-        } else {
-          setUser(u);
-        }
+        setAuthUser(u);
         setAuthReady(true);
       }),
     [],
   );
 
+  // Owners are admins straight away. Anyone else needs a document in admins/{email};
+  // it is watched live, so removing someone signs them out immediately.
+  useEffect(() => {
+    const email = authUser?.email?.toLowerCase();
+    if (!authUser || !email) {
+      setAdminStatus('none');
+      return;
+    }
+    if (isAdminEmail(email)) {
+      setAdminStatus('yes');
+      return;
+    }
+    setAdminStatus('checking');
+    let wasAdmin = false;
+    const deny = (message: string) => {
+      setAdminStatus('none');
+      toast(message, 'error');
+      signOut(auth).catch(() => undefined);
+    };
+    const denyMessage = () =>
+      wasAdmin ? 'Your admin access was removed by another admin.' : `${authUser.email} is not an admin account for this wedding.`;
+    return onSnapshot(
+      doc(db, 'admins', email),
+      (snap) => {
+        // A "missing" answer from the phone's cache may be out of date: wait for the server.
+        const fromCache = snap.metadata.fromCache;
+        if (snap.exists()) {
+          wasAdmin = true;
+          setAdminStatus('yes');
+        } else if (!fromCache) {
+          deny(denyMessage());
+        }
+      },
+      (err) => {
+        // Not allowed to read the admin list means this account is not an admin.
+        if ((err as { code?: string }).code === 'permission-denied') deny(denyMessage());
+        else deny('Could not check your admin access. Check your internet connection and sign in again.');
+      },
+    );
+  }, [authUser]);
+
   const adminLogin = async () => {
     try {
-      const cred = await signInWithPopup(auth, new GoogleAuthProvider());
-      if (isAdminEmail(cred.user.email)) navigate('admin');
+      await signInWithPopup(auth, new GoogleAuthProvider());
+      navigate('admin');
     } catch (err) {
       const code = (err as { code?: string })?.code;
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
@@ -441,7 +479,7 @@ export default function App() {
                     onSignOut={adminLogout}
                   />
                 </Suspense>
-              ) : authReady ? (
+              ) : authReady && adminStatus !== 'checking' ? (
                 <AdminLogin onLogin={adminLogin} />
               ) : (
                 <Spinner />
