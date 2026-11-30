@@ -6,7 +6,7 @@ import type { ContentSettings, FontKey, Settings, ThemeSettings } from './types'
  * Event admins (the couples) are stored in apps/{appId}/admins/{email}.
  * Keep this list in sync with isOwner() in firestore.rules.
  */
-export const ADMIN_EMAILS = ['whatswatt.co.za@gmail.com', 'brentwelsford@gmail.com'];
+export const ADMIN_EMAILS = ['brentwelsford@gmail.com'];
 
 export function isOwnerEmail(email: string | null | undefined): boolean {
   return !!email && ADMIN_EMAILS.includes(email.toLowerCase());

@@ -43,7 +43,6 @@ service cloud.firestore {
     function isOwner() {
       return signedInEmail()
         && myEmail() in [
-          'whatswatt.co.za@gmail.com',
           'brentwelsford@gmail.com'
         ];
     }

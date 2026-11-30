@@ -38,7 +38,7 @@ Open <https://console.firebase.google.com> with the Google account that owns it.
    *(Or from a terminal: `npx firebase-tools login` then `npx firebase-tools deploy --only firestore:rules`.)*
 
 **Owners and event admins:**
-- The two **owners** see every event, create and remove events (Dashboard → Settings → Weddings / Events)
+- The **owner** (brentwelsford@gmail.com) sees every event, create and remove events (Dashboard → Settings → Weddings / Events)
   and add or remove each event's admins (Settings → Admins of "…"). They are listed in two places —
   keep them the same: `ADMIN_EMAILS` in [`src/defaults.ts`](src/defaults.ts) and `isOwner()` in
   [`firestore.rules`](firestore.rules).
