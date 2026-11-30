@@ -18,8 +18,9 @@ export function DriveCard({ drive: d }: { drive: DriveSync }) {
   return (
     <Card title="Google Drive" icon={<HardDrive size={20} />}>
       <p className="text-xs font-sans text-warm-muted -mt-3">
-        Every photo guests upload is also copied (already compressed) into a <b>Wedding Lens Photos</b> folder in the Google Drive of the couple account you are
-        signed in with. The app can only see the files it puts there, nothing else in your Drive.
+        Every photo guests upload is also copied (already compressed) into the Google Drive of the couple account you are signed in with: a folder for the
+        wedding, inside it <b>a folder per guest</b>, and each photo named after <b>the challenge</b> it was taken for (with the time). The app can only see the
+        files it puts there, nothing else in your Drive. You can rename the folders; nothing is copied twice.
       </p>
 
       {d.status === 'off' && (

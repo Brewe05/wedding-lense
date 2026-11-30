@@ -9,10 +9,9 @@
  */
 import { GoogleAuthProvider, reauthenticateWithPopup, type User } from 'firebase/auth';
 import type { Photo } from '../types';
-import { safeFileName, store } from './utils';
+import { store } from './utils';
 
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
-export const ROOT_FOLDER = 'Wedding Lens Photos';
 const API = 'https://www.googleapis.com/drive/v3';
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
@@ -110,9 +109,22 @@ async function driveFetch(token: string, url: string, init: RequestInit = {}) {
 
 const q = (s: string) => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
-/** Finds (or creates) a folder made by this app; remembered per account. */
-export async function ensureFolder(token: string, email: string, name: string, parentId?: string): Promise<string> {
-  const cacheKey = `wl:driveFolder:${email}:${parentId ?? 'root'}:${name}`;
+/*
+ * Layout in the couple's Drive:
+ *   📁 <wedding name>                  (one per event)
+ *      📁 <guest name>                 (one per guest)
+ *         🖼 <challenge> (HH.MM.SS).jpg
+ * Folders and photos carry hidden tags (appProperties), so they are found again
+ * even if the couple renames them, and no photo is ever copied twice.
+ */
+
+/** Finds (or creates) the app folder with this hidden tag; remembered per account. */
+export async function ensureFolder(
+  token: string,
+  email: string,
+  folder: { tag: string; name: string; parentId?: string },
+): Promise<string> {
+  const cacheKey = `wl:driveFolder:${email}:${folder.tag}`;
   const cached = store.get<string | null>(cacheKey, null);
   if (cached) {
     try {
@@ -122,14 +134,31 @@ export async function ensureFolder(token: string, email: string, name: string, p
       if (err instanceof DriveAuthError) throw err;
     }
   }
-  const query = [`mimeType='${FOLDER_MIME}'`, `name='${q(name)}'`, 'trashed=false', parentId ? `'${parentId}' in parents` : `'root' in parents`].join(' and ');
+  const query = [`mimeType='${FOLDER_MIME}'`, 'trashed=false', `appProperties has { key='wl_tag' and value='${q(folder.tag)}' }`].join(' and ');
   const found = await driveFetch(token, `${API}/files?q=${encodeURIComponent(query)}&fields=files(id)&pageSize=1`);
   let id: string | undefined = found.files?.[0]?.id;
   if (!id) {
+    let name = cleanName(folder.name, 'Wedding photos');
+    if (folder.parentId) {
+      // Two different guests with the same name: "Ann" and "Ann (2)".
+      const sameQuery = [`'${folder.parentId}' in parents`, `mimeType='${FOLDER_MIME}'`, 'trashed=false', `name contains '${q(name)}'`].join(' and ');
+      const same = await driveFetch(token, `${API}/files?q=${encodeURIComponent(sameQuery)}&fields=files(name)&pageSize=100`);
+      const taken = new Set<string>((same.files ?? []).map((f: { name: string }) => f.name));
+      if (taken.has(name)) {
+        let i = 2;
+        while (taken.has(`${name} (${i})`)) i++;
+        name = `${name} (${i})`;
+      }
+    }
     const created = await driveFetch(token, `${API}/files?fields=id`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, mimeType: FOLDER_MIME, parents: parentId ? [parentId] : undefined }),
+      body: JSON.stringify({
+        name,
+        mimeType: FOLDER_MIME,
+        parents: folder.parentId ? [folder.parentId] : undefined,
+        appProperties: { wl_tag: folder.tag },
+      }),
     });
     id = created.id as string;
   }
@@ -137,28 +166,44 @@ export async function ensureFolder(token: string, email: string, name: string, p
   return id;
 }
 
-export async function listFileNames(token: string, folderId: string): Promise<Set<string>> {
-  const names = new Set<string>();
+export const weddingFolderTag = (appId: string) => `wedding:${appId}`;
+export const guestFolderTag = (appId: string, guestId: string) => `guest:${appId}:${guestId}`.slice(0, 100);
+
+/** Ids of the photos of this event already in Drive (in any folder, not in the bin). */
+export async function listCopiedPhotoIds(token: string, appId: string): Promise<Set<string>> {
+  const ids = new Set<string>();
   let pageToken = '';
   do {
-    const query = encodeURIComponent(`'${folderId}' in parents and trashed=false`);
+    const query = encodeURIComponent(`appProperties has { key='wl_event' and value='${q(appId)}' } and trashed=false`);
     const res = await driveFetch(
       token,
-      `${API}/files?q=${query}&fields=nextPageToken,files(name)&pageSize=1000${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`,
+      `${API}/files?q=${query}&fields=nextPageToken,files(appProperties)&pageSize=1000${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`,
     );
-    for (const f of res.files ?? []) names.add(f.name);
+    for (const f of res.files ?? []) if (f.appProperties?.wl_photo) ids.add(f.appProperties.wl_photo);
     pageToken = res.nextPageToken ?? '';
   } while (pageToken);
-  return names;
+  return ids;
 }
 
-export function driveFileName(p: { id: string; guestName: string; createdAt: string }): string {
-  const stamp = (p.createdAt || new Date().toISOString()).slice(0, 19).replace('T', '_').replace(/:/g, '-');
-  return `${stamp}_${safeFileName(p.guestName)}_${p.id}.jpg`;
+/** Drive allows almost any name; just tidy it up. */
+function cleanName(s: string, fallback: string) {
+  const t = String(s || '')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 90);
+  return t || fallback;
 }
 
-/** Uploads one photo; `dataUrl` is the full photo (see lib/photos loadFullPhoto). */
-export async function uploadPhoto(token: string, folderId: string, p: Photo, dataUrl: string): Promise<void> {
+/** "Capture a toast mid-cheers (18.30.05).jpg" (the photo's local time). */
+export function driveFileName(p: { challenge?: string; createdAt: string }): string {
+  const d = new Date(p.createdAt || Date.now());
+  const time = isNaN(d.getTime()) ? '' : ` (${[d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join('.')})`;
+  return `${cleanName(p.challenge ?? '', 'No challenge')}${time}.jpg`;
+}
+
+/** Uploads one photo into its guest folder; `dataUrl` is the full photo (see lib/photos loadFullPhoto). */
+export async function uploadPhoto(token: string, folderId: string, appId: string, p: Photo, dataUrl: string): Promise<void> {
   const m = /^data:(image\/[a-z+]+);base64,(.+)$/.exec(dataUrl);
   if (!m) return; // not a stored photo (e.g. an old link): nothing to copy
   const bin = atob(m[2]);
@@ -166,10 +211,15 @@ export async function uploadPhoto(token: string, folderId: string, p: Photo, dat
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
 
   const boundary = 'wl' + Math.random().toString(36).slice(2);
+  const taken = new Date(p.createdAt);
   const meta = {
     name: driveFileName(p),
     parents: [folderId],
-    description: [p.guestName, p.challenge].filter(Boolean).join(' · ').slice(0, 1000),
+    description: [`Taken by ${p.guestName}`, p.challenge ? `Challenge: ${p.challenge}` : '', isNaN(taken.getTime()) ? '' : taken.toLocaleString()]
+      .filter(Boolean)
+      .join('\n')
+      .slice(0, 1000),
+    appProperties: { wl_event: appId.slice(0, 50), wl_photo: p.id.slice(0, 60) },
   };
   const body = new Blob([
     `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n`,

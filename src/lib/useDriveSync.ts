@@ -3,15 +3,15 @@ import type { User } from 'firebase/auth';
 import type { Photo, Settings } from '../types';
 import {
   DriveAuthError,
-  driveFileName,
   ensureFolder,
   folderUrl,
   forgetDriveAccess,
-  listFileNames,
+  guestFolderTag,
+  listCopiedPhotoIds,
   loadToken,
   requestDriveAccess,
-  ROOT_FOLDER,
   uploadPhoto,
+  weddingFolderTag,
   type DriveToken,
 } from './googleDrive';
 import { loadFullPhoto } from './photos';
@@ -52,21 +52,30 @@ export function useDriveSync({ user, appId, appName, photos, settings, patchSett
   const [token, setToken] = useState<DriveToken | null>(() => loadToken(myEmail));
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copiedNames, setCopiedNames] = useState<Set<string>>(new Set());
+  const [copiedIds, setCopiedIds] = useState<Set<string>>(new Set());
   const [folderLink, setFolderLink] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
+  // The wedding folder's name: the event's name, or the site title for the main wedding.
+  const weddingName = appId === 'default' ? settings.content.siteTitle || 'Our Wedding' : appName || appId;
 
   const photosRef = useRef(photos);
   photosRef.current = photos;
-  const namesByFolder = useRef(new Map<string, Set<string>>());
+  // Photo ids already in Drive, per event (read once from Drive, then kept up to date).
+  const copiedByEvent = useRef(new Map<string, Set<string>>());
   const busy = useRef(false);
   const again = useRef(false);
 
   // A different person signing in has their own access (or none).
   useEffect(() => {
     setToken(loadToken(myEmail));
-    namesByFolder.current.clear();
+    copiedByEvent.current.clear();
   }, [myEmail]);
+
+  // Switching event shows that event's progress.
+  useEffect(() => {
+    setCopiedIds(new Set(copiedByEvent.current.get(appId) ?? []));
+    setFolderLink(null);
+  }, [appId]);
 
   // Google's access ends after about an hour.
   useEffect(() => {
@@ -89,17 +98,17 @@ export function useDriveSync({ user, appId, appName, photos, settings, patchSett
     try {
       do {
         again.current = false;
-        const root = await ensureFolder(token.token, token.email, ROOT_FOLDER);
-        const folder = appId === 'default' ? root : await ensureFolder(token.token, token.email, appName || appId, root);
-        setFolderLink(folderUrl(folder));
-        let names = namesByFolder.current.get(folder);
-        if (!names) {
-          names = await listFileNames(token.token, folder);
-          namesByFolder.current.set(folder, names);
+        // 📁 <wedding> / 📁 <guest> / 🖼 <challenge> (time).jpg
+        const wedding = await ensureFolder(token.token, token.email, { tag: weddingFolderTag(appId), name: weddingName });
+        setFolderLink(folderUrl(wedding));
+        let copied = copiedByEvent.current.get(appId);
+        if (!copied) {
+          copied = await listCopiedPhotoIds(token.token, appId);
+          copiedByEvent.current.set(appId, copied);
         }
-        setCopiedNames(new Set(names));
-        // Oldest first, so the folder fills in the order of the day.
-        const missing = photosRef.current.filter((p) => isStored(p) && !names!.has(driveFileName(p))).reverse();
+        setCopiedIds(new Set(copied));
+        // Oldest first, so the folders fill in the order of the day.
+        const missing = photosRef.current.filter((p) => isStored(p) && !copied!.has(p.id)).reverse();
         let waiting = 0;
         for (const p of missing) {
           let full: string;
@@ -109,9 +118,14 @@ export function useDriveSync({ user, appId, appName, photos, settings, patchSett
             waiting++; // the full photo is still on its way from the guest's phone
             continue;
           }
-          await uploadPhoto(token.token, folder, p, full);
-          names.add(driveFileName(p));
-          setCopiedNames(new Set(names));
+          const guestFolder = await ensureFolder(token.token, token.email, {
+            tag: guestFolderTag(appId, p.guestId),
+            name: p.guestName,
+            parentId: wedding,
+          });
+          await uploadPhoto(token.token, guestFolder, appId, p, full);
+          copied.add(p.id);
+          setCopiedIds(new Set(copied));
         }
         if (waiting) window.setTimeout(() => void run(), 60_000);
       } while (again.current);
@@ -128,7 +142,7 @@ export function useDriveSync({ user, appId, appName, photos, settings, patchSett
       busy.current = false;
       setRunning(false);
     }
-  }, [token, appId, appName]);
+  }, [token, appId, weddingName]);
 
   // Copy whenever new photos arrive (with a short pause to group them).
   useEffect(() => {
@@ -156,12 +170,12 @@ export function useDriveSync({ user, appId, appName, photos, settings, patchSett
     patchSettings((s) => ({ ...s, drive: { enabled: false, account: '' } }));
     if (account === myEmail) forgetDriveAccess(true);
     setToken(null);
-    namesByFolder.current.clear();
+    copiedByEvent.current.clear();
     setFolderLink(null);
   }, [patchSettings, account, myEmail]);
 
   const stored = photos.filter(isStored);
-  const copied = stored.filter((p) => copiedNames.has(driveFileName(p))).length;
+  const copied = stored.filter((p) => copiedIds.has(p.id)).length;
 
   let status: DriveStatus;
   if (!enabled || !account) status = 'off';

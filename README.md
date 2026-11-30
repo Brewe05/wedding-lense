@@ -68,8 +68,8 @@ The Firebase web config is not a secret – it is safe to be public. Security co
 
 ### 3. Google Drive copies (optional, recommended)
 
-Every photo can also be saved into a **Wedding Lens Photos** folder in the Google Drive of a couple
-login. Sign in with that account → Dashboard → **Settings → Google Drive** → **Connect Google Drive**
+Every photo can also be saved into the Google Drive of a couple login, organised as
+`📁 <wedding name> / 📁 <guest name> / <challenge> (time).jpg`. Sign in with that account → Dashboard → **Settings → Google Drive** → **Connect Google Drive**
 → allow access in Google's window. The app only gets access to the files it creates itself
 (`drive.file`), nothing else in your Drive. (The Google Drive API must be enabled in the Firebase
 project's Google Cloud project; it is for `wedding-lense-c9a50`.)
