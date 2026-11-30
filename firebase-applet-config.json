@@ -1,12 +1,9 @@
 {
-  "projectId": "gen-lang-client-0930130618",
-  "appId": "1:577299716869:web:0cda86c80453ddf829f56c",
-  "apiKey": "AIzaSyBxIXWppBWEctxM0Z_z1e9Sffzz0a7LYLM",
-  "authDomain": "gen-lang-client-0930130618.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-remixtheweddingl-7fb9f268-95fc-4d99-96af-ab85acf001b8",
-  "storageBucket": "gen-lang-client-0930130618.firebasestorage.app",
-  "messagingSenderId": "577299716869",
-  "measurementId": "",
-  "oAuthClientId": "577299716869-60v7mfotd2od7couod6u8pci7tgt6j9u.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "projectId": "wedding-lense-c9a50",
+  "appId": "1:926261412228:web:f20987589d9ceb7e971dd1",
+  "apiKey": "AIzaSyAWVVt6e3sJsV6EG2t7uwOxbnQOTGtVvQ4",
+  "authDomain": "wedding-lense-c9a50.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "wedding-lense-c9a50.firebasestorage.app",
+  "messagingSenderId": "926261412228"
 }

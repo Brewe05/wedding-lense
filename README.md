@@ -26,13 +26,13 @@ no credit card, no Firebase Storage needed).
 ### 1. Firebase (the database)
 
 The app uses the Firebase project in `firebase-applet-config.json`
-(project `gen-lang-client-0930130618`, database `ai-studio-remixtheweddingl-…`).
+(project `wedding-lense-c9a50`, owned by brentwelsford@gmail.com, `(default)` database in africa-south1).
 Open <https://console.firebase.google.com> with the Google account that owns it.
 
 1. **Turn on Google sign-in:** Authentication → Sign-in method → Google → Enable.
 2. **Allow your website to sign in:** Authentication → Settings → Authorized domains →
    Add domain → `brewe05.github.io`.
-3. **Publish the security rules:** Firestore Database → pick the `ai-studio-remixtheweddingl-…` database →
+3. **Publish the security rules:** Firestore Database →
    Rules tab → replace everything with the contents of [`firestore.rules`](firestore.rules) →
    Publish.
    *(Or from a terminal: `npx firebase-tools login` then `npx firebase-tools deploy --only firestore:rules`.)*
