@@ -7,7 +7,7 @@ import type { AppVersion, Settings } from '../types';
 import type { DriveSync } from '../lib/useDriveSync';
 import { reportError, toast } from '../lib/toast';
 import { cn, guestUrl, uid } from '../lib/utils';
-import { Card, ConfirmButton, inputClass, smallBtn, Toggle, useDraft } from './fields';
+import { Card, ConfirmButton, inputClass, smallBtn, useDraft } from './fields';
 import { AdminsCard } from './AdminsCard';
 import { DriveCard } from './DriveCard';
 
@@ -88,14 +88,10 @@ export function SettingsTab({ appId, apps, settings, userEmail, patchSettings, o
             className="w-24 p-3 rounded-btn bg-warm-cream text-center font-bold font-sans border border-warm-olive/10"
           />
         </div>
-        <div className="pt-4 border-t border-warm-olive/10">
-          <Toggle
-            label="Guests can see each other's guestbook messages"
-            description="When off, only you can see the guestbook messages (here in the dashboard)."
-            checked={settings.guestbookPublic}
-            onChange={(v) => patchSettings((s) => ({ ...s, guestbookPublic: v }))}
-          />
-        </div>
+        <p className="pt-4 border-t border-warm-olive/10 text-[11px] font-sans text-warm-muted">
+          Guestbook messages and voice notes are private: each guest only sees their own, and only the admins of this event see them all
+          (Messages tab).
+        </p>
       </Card>
 
       <DriveCard drive={drive} />

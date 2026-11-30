@@ -9,7 +9,9 @@ rules_version = '2';
 //                                and everything an event admin can do.
 //   Event admins                 only their own event: design, texts, story, photos, messages.
 //                                Listed in apps/{appId}/admins/{email}, managed by the owners.
-//   Guests (no sign-in)          read the design/story, add photos and messages.
+//   Guests                       read the design/story, add photos and messages. Each phone is
+//                                signed in anonymously (invisible to the guest) so it can read
+//                                back only its own guestbook messages and voice notes.
 //
 // Data model (everything lives under apps/{appId}, "default" is the main wedding):
 //   apps/{appId}                      { name, createdAt }                      owners
@@ -19,8 +21,8 @@ rules_version = '2';
 //   apps/{appId}/guests/{id}          { name, letter, createdAt }              guests create, event admins read
 //   apps/{appId}/photos/{id}          { guestId, guestName, thumb, ... }       guests create, event admins read
 //   apps/{appId}/photoFull/{id}       { data, createdAt } full photo           guests create, event admins read
-//   apps/{appId}/guestbook/{id}       { guestName, message, hasAudio, ... }    guests create, everyone reads
-//   apps/{appId}/guestbookAudio/{id}  { data, createdAt }                      guests create, everyone reads
+//   apps/{appId}/guestbook/{id}       { guestName, message, authorUid, ... }   guests create; only the writer + event admins read
+//   apps/{appId}/guestbookAudio/{id}  { data, authorUid, createdAt }           guests create; only the writer + event admins read
 //
 // Photos and voice notes are stored as data URLs inside documents (max 1 MiB
 // each), so no Firebase Storage / paid plan is needed.
@@ -58,6 +60,11 @@ service cloud.firestore {
 
     function optString(data, field, max) {
       return !(field in data) || data[field] == null || isString(data[field], 0, max);
+    }
+
+    // The person (guest phone or admin) who wrote this document.
+    function isAuthor(data) {
+      return request.auth != null && data.get('authorUid', '') == request.auth.uid;
     }
 
     function isTimestamp(val) {
@@ -127,10 +134,13 @@ service cloud.firestore {
         allow update, delete: if isEventAdmin(appId);
       }
 
-      // Guestbook messages (text). Voice notes live in guestbookAudio.
+      // Guestbook messages (text) and voice notes (guestbookAudio) are private:
+      // only the guest who left them (same phone, via its private anonymous
+      // sign-in id in authorUid) and the event's admins can read them.
       match /guestbook/{entryId} {
-        allow read: if true;
-        allow create: if isString(request.resource.data.guestId, 1, 64)
+        allow read: if isEventAdmin(appId) || isAuthor(resource.data);
+        allow create: if isAuthor(request.resource.data)
+          && isString(request.resource.data.guestId, 1, 64)
           && isString(request.resource.data.guestName, 1, 100)
           && optString(request.resource.data, 'message', 5000)
           && isTimestamp(request.resource.data.createdAt);
@@ -138,8 +148,9 @@ service cloud.firestore {
       }
 
       match /guestbookAudio/{entryId} {
-        allow read: if true;
-        allow create: if isString(request.resource.data.data, 1, 1000000)
+        allow read: if isEventAdmin(appId) || isAuthor(resource.data);
+        allow create: if isAuthor(request.resource.data)
+          && isString(request.resource.data.data, 1, 1000000)
           && isTimestamp(request.resource.data.createdAt);
         allow update, delete: if isEventAdmin(appId);
       }

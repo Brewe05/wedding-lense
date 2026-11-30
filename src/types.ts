@@ -49,6 +49,8 @@ export interface GuestbookEntry {
   /** True when a voice note is stored in guestbookAudio/{id}. */
   hasAudio?: boolean;
   mimeType?: string;
+  /** Private sign-in id of the phone that wrote it (only it and the admins can read the entry). */
+  authorUid?: string;
   /** Legacy fields from the AI version. */
   transcription?: string;
   audioUrl?: string;
@@ -152,7 +154,6 @@ export interface DriveSettings {
 export interface Settings {
   photoLimit: number;
   showChallenges: boolean;
-  guestbookPublic: boolean;
   galleryStyle: 'list' | 'slideshow';
   slideshowSeconds: number;
   theme: ThemeSettings;

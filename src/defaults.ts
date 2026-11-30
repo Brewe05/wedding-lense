@@ -127,7 +127,6 @@ export const DEFAULT_CONTENT: ContentSettings = {
 export const DEFAULT_SETTINGS: Settings = {
   photoLimit: 10,
   showChallenges: true,
-  guestbookPublic: true,
   galleryStyle: 'list',
   slideshowSeconds: 6,
   theme: DEFAULT_THEME,
@@ -229,7 +228,6 @@ export function resolveSettings(raw: unknown): Settings {
   return {
     photoLimit: num(r.photoLimit, DEFAULT_SETTINGS.photoLimit, 1, 1000),
     showChallenges: typeof r.showChallenges === 'boolean' ? r.showChallenges : true,
-    guestbookPublic: typeof r.guestbookPublic === 'boolean' ? r.guestbookPublic : true,
     galleryStyle: r.galleryStyle === 'slideshow' ? 'slideshow' : 'list',
     slideshowSeconds: num(r.slideshowSeconds, DEFAULT_SETTINGS.slideshowSeconds, 2, 60),
     theme,

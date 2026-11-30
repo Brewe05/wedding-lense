@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { collection, doc, setDoc } from 'firebase/firestore';
-import { Loader2, Mic, RotateCcw, Send, Square } from 'lucide-react';
+import { collection, doc, writeBatch } from 'firebase/firestore';
+import { Loader2, Lock, Mic, RotateCcw, Send, Square } from 'lucide-react';
+import { ensureVisitorId } from '../lib/guestAuth';
 import { db } from '../firebase';
 import { DraggableElement } from '../components/DraggableElement';
 import { VoiceNote } from '../components/VoiceNote';
@@ -126,8 +127,11 @@ export function GuestbookView({ appId, settings, guest, entries, isAdmin, editab
     if (!guest || sending || (!audio && !message.trim())) return;
     setSending(true);
     try {
+      // Private id of this phone: only it (and the couple) can read the message back.
+      const authorUid = await ensureVisitorId();
       const entryRef = doc(collection(db, `apps/${appId}/guestbook`));
       const createdAt = new Date().toISOString();
+      const batch = writeBatch(db);
       let mimeType: string | undefined;
       if (audio) {
         const dataUrl = await blobToDataUrl(audio.blob);
@@ -136,19 +140,19 @@ export function GuestbookView({ appId, settings, guest, entries, isAdmin, editab
           return;
         }
         mimeType = audio.blob.type;
-        setDoc(doc(db, `apps/${appId}/guestbookAudio/${entryRef.id}`), { data: dataUrl, createdAt }).catch((err) =>
-          reportError(err, 'Your voice note could not be uploaded'),
-        );
+        batch.set(doc(db, `apps/${appId}/guestbookAudio/${entryRef.id}`), { data: dataUrl, authorUid, createdAt });
       }
-      // Not awaited: offline messages are queued and sent when the signal returns.
-      setDoc(entryRef, {
+      batch.set(entryRef, {
         guestId: guest.id,
         guestName: guest.name,
         message: message.trim(),
         hasAudio: !!audio,
         mimeType,
+        authorUid,
         createdAt,
-      }).catch((err) => reportError(err, 'Your message could not be sent'));
+      });
+      // Not awaited: offline messages are queued and sent when the signal returns.
+      batch.commit().catch((err) => reportError(err, 'Your message could not be sent'));
       toast(navigator.onLine ? 'Thank you! Your message was sent.' : 'Saved! It will be sent when you have signal.', 'success');
       setMessage('');
       discard();
@@ -168,7 +172,9 @@ export function GuestbookView({ appId, settings, guest, entries, isAdmin, editab
   });
 
   const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-  const showList = settings.guestbookPublic || isAdmin;
+  // Guests only ever receive their own messages (enforced by the security rules);
+  // admins receive everyone's.
+  const showList = isAdmin || entries.length > 0;
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-12 max-w-xl mx-auto">
@@ -259,10 +265,16 @@ export function GuestbookView({ appId, settings, guest, entries, isAdmin, editab
 
       {showList && (
         <div className="space-y-6">
-          <h3 className="text-xs uppercase tracking-widest font-sans font-bold text-warm-muted border-b border-warm-olive/10 pb-2">
-            Recent Messages {entries.length > 0 && `(${entries.length})`}
-          </h3>
-          {entries.length === 0 && <p className="text-center font-serif italic text-warm-muted py-6">Be the first to leave a message!</p>}
+          <div className="border-b border-warm-olive/10 pb-2 space-y-1">
+            <h3 className="text-xs uppercase tracking-widest font-sans font-bold text-warm-muted">
+              {isAdmin ? 'All messages' : 'Your messages'} {entries.length > 0 && `(${entries.length})`}
+            </h3>
+            <p className="text-[11px] font-sans text-warm-muted flex items-center gap-1.5">
+              <Lock size={11} />{' '}
+              {isAdmin ? 'Each guest only sees their own messages. You see them all.' : 'Only you and the couple can see these.'}
+            </p>
+          </div>
+          {entries.length === 0 && <p className="text-center font-serif italic text-warm-muted py-6">No messages yet.</p>}
           <div className="grid gap-4">
             {entries.map((entry) => {
               const text = entry.message || entry.transcription;

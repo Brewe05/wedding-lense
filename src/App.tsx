@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BookHeart, Camera, Check, Heart, Home, Loader2, LogIn, LogOut, Mic, QrCode, Settings as SettingsIcon } from 'lucide-react';
-import { collection, collectionGroup, doc, limit, onSnapshot, orderBy, query, setDoc, where } from 'firebase/firestore';
+import { collection, collectionGroup, doc, onSnapshot, orderBy, query, setDoc, where } from 'firebase/firestore';
+import { ensureVisitorId } from './lib/guestAuth';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 
 import { auth, db } from './firebase';
@@ -27,7 +28,6 @@ const viewFromHash = (): View => {
   const h = window.location.hash.replace('#', '') as View;
   return VIEWS.includes(h) ? h : 'landing';
 };
-const GUEST_GUESTBOOK_LIMIT = 60;
 const initialAppId =new URLSearchParams(window.location.search).get('appId') || 'default';
 
 const keys = {
@@ -247,17 +247,32 @@ export default function App() {
     );
   }, [appId, needStories]);
 
-  // Guests see the newest messages; the couple sees all of them.
+  // Guestbook messages are private: a guest only gets their own (matched by this
+  // phone's private sign-in id); the event's admins get all of them.
   const needGuestbook = view === 'guestbook' || isAdmin;
+  const visitorUid = authUser?.uid ?? null;
   useEffect(() => {
+    setGuestbook([]);
     if (!needGuestbook) return;
     const base = collection(db, `apps/${appId}/guestbook`);
+    if (!isAdmin && !visitorUid) return; // signing in anonymously first
+    const q = isAdmin ? query(base, orderBy('createdAt', 'desc')) : query(base, where('authorUid', '==', visitorUid));
     return onSnapshot(
-      isAdmin ? query(base, orderBy('createdAt', 'desc')) : query(base, orderBy('createdAt', 'desc'), limit(GUEST_GUESTBOOK_LIMIT)),
-      (snap) => setGuestbook(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as GuestbookEntry)),
+      q,
+      (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as GuestbookEntry);
+        list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        setGuestbook(list);
+      },
       (err) => reportError(err, 'Could not load the guestbook'),
     );
-  }, [appId, needGuestbook, isAdmin]);
+  }, [appId, needGuestbook, isAdmin, visitorUid]);
+
+  // Every visitor gets a private anonymous sign-in (see lib/guestAuth), also
+  // again after the couple signs out on this phone.
+  useEffect(() => {
+    if (authReady && !authUser) ensureVisitorId().catch(() => undefined);
+  }, [authReady, authUser]);
 
   useEffect(() => {
     if (!isAdmin) {
