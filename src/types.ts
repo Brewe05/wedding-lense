@@ -112,6 +112,10 @@ export interface ContentSettings {
   cameraTitle: string;
   challengeLabel: string;
   outOfFilmMessage: string;
+  /** Shown over a just-taken photo, before it is uploaded. */
+  confirmPhotoText: string;
+  uploadPhotoLabel: string;
+  retakePhotoLabel: string;
 
   guestbookTitle: string;
   guestbookSubtitle: string;

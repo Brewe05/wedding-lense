@@ -53,6 +53,9 @@ const groups: { title: string; icon: React.ReactNode; fields: Field[] }[] = [
       ['cameraTitle', 'Heading'],
       ['challengeLabel', 'Challenge label'],
       ['outOfFilmMessage', 'Message when a guest has used all photos', true],
+      ['confirmPhotoText', 'Question shown over a photo before it is uploaded'],
+      ['uploadPhotoLabel', 'Upload button'],
+      ['retakePhotoLabel', 'Retake button'],
     ],
   },
   {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { collection, doc, setDoc } from 'firebase/firestore';
-import { Check, ImagePlus, Loader2, RefreshCw, Shuffle, Sparkles, SwitchCamera } from 'lucide-react';
+import { Check, ImagePlus, Loader2, RefreshCw, RotateCcw, Shuffle, Sparkles, SwitchCamera, Upload } from 'lucide-react';
 import { db } from '../firebase';
 import { DraggableElement } from '../components/DraggableElement';
 import type { Guest, LayoutConfig, Settings, View } from '../types';
@@ -44,6 +44,8 @@ export function CameraView({ appId, settings, guest, count, editable, onCountCha
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState(false);
   const [success, setSuccess] = useState(false);
+  // A just-taken photo waiting for the guest to press Upload or Retake.
+  const [pending, setPending] = useState<{ dataUrl: string; challenge: string } | null>(null);
 
   const challenges = useMemo(() => c.challenges.map((s) => s.trim()).filter(Boolean), [c.challenges]);
   const [challengeIdx, setChallengeIdx] = useState(() => randomIndex(challenges.length));
@@ -98,7 +100,7 @@ export function CameraView({ appId, settings, guest, count, editable, onCountCha
     };
   }, [cameraWanted, facing, retry]);
 
-  const save = (dataUrl: string) => {
+  const save = (dataUrl: string, challenge: string) => {
     if (!guest) return;
     onCountChange(1);
     const photoRef = doc(collection(db, `apps/${appId}/photos`));
@@ -140,7 +142,7 @@ export function CameraView({ appId, settings, guest, count, editable, onCountCha
     setFlash(true);
     setTimeout(() => setFlash(false), 150);
     try {
-      save(compressToDataUrl(video, video.videoWidth, video.videoHeight, { mirror: facing === 'user' }));
+      setPending({ dataUrl: compressToDataUrl(video, video.videoWidth, video.videoHeight, { mirror: facing === 'user' }), challenge });
     } catch (err) {
       reportError(err, 'Could not take the photo');
     } finally {
@@ -152,13 +154,19 @@ export function CameraView({ appId, settings, guest, count, editable, onCountCha
     if (!file || outOfFilm) return;
     setBusy(true);
     try {
-      save(await fileToDataUrl(file));
+      setPending({ dataUrl: await fileToDataUrl(file), challenge });
     } catch (err) {
       reportError(err, 'Could not use that picture');
     } finally {
       setBusy(false);
       if (fileRef.current) fileRef.current.value = '';
     }
+  };
+
+  const confirmUpload = () => {
+    if (!pending) return;
+    save(pending.dataUrl, pending.challenge);
+    setPending(null);
   };
 
   if (!guest && !editable) {
@@ -267,7 +275,30 @@ export function CameraView({ appId, settings, guest, count, editable, onCountCha
             )}
           </AnimatePresence>
 
-          {!outOfFilm && !cameraError && (
+          {pending && (
+            <div className="absolute inset-0 z-30 bg-black flex flex-col">
+              <img src={pending.dataUrl} alt="Your photo" className="flex-1 min-h-0 w-full object-contain" />
+              <div className="p-4 space-y-3 bg-black/80 text-white text-center">
+                <p className="font-serif italic text-lg">{c.confirmPhotoText}</p>
+                <div className="flex gap-3">
+                  <button
+                    onClick={() => setPending(null)}
+                    className="flex-1 flex items-center justify-center gap-2 py-3 rounded-full bg-white/15 text-xs font-sans font-bold uppercase tracking-widest"
+                  >
+                    <RotateCcw size={16} /> {c.retakePhotoLabel}
+                  </button>
+                  <button
+                    onClick={confirmUpload}
+                    className="flex-1 flex items-center justify-center gap-2 py-3 rounded-full bg-warm-olive text-on-primary text-xs font-sans font-bold uppercase tracking-widest"
+                  >
+                    <Upload size={16} /> {c.uploadPhotoLabel}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {!outOfFilm && !cameraError && !pending && (
             <div className="absolute bottom-8 left-0 right-0 flex justify-center items-center">
               <button
                 onClick={takePhoto}
@@ -296,7 +327,7 @@ export function CameraView({ appId, settings, guest, count, editable, onCountCha
           <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => uploadFile(e.target.files?.[0])} />
           <button
             onClick={() => fileRef.current?.click()}
-            disabled={busy || editable}
+            disabled={busy || editable || !!pending}
             className="inline-flex items-center gap-2 px-5 py-3 rounded-full border border-warm-olive/30 text-warm-olive text-xs font-sans font-bold uppercase tracking-widest hover:bg-warm-olive/5 disabled:opacity-50"
           >
             <ImagePlus size={16} /> Upload a photo instead

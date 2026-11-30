@@ -104,6 +104,9 @@ export const DEFAULT_CONTENT: ContentSettings = {
   cameraTitle: 'Lens',
   challengeLabel: 'Challenge',
   outOfFilmMessage: "You've used all your film! Thank you for sharing these moments.",
+  confirmPhotoText: 'Happy with this one? Upload it to the couple.',
+  uploadPhotoLabel: 'Upload',
+  retakePhotoLabel: 'Retake',
 
   guestbookTitle: 'Voice Guestbook',
   guestbookSubtitle: 'Leave a voice note or a written message for the couple.',
