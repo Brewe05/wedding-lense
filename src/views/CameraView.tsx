@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { collection, doc, setDoc } from 'firebase/firestore';
+import { collection, doc, writeBatch } from 'firebase/firestore';
 import { Check, ImagePlus, Loader2, RefreshCw, RotateCcw, Shuffle, Sparkles, SwitchCamera, Upload } from 'lucide-react';
 import { db } from '../firebase';
 import { DraggableElement } from '../components/DraggableElement';
 import type { Guest, LayoutConfig, Settings, View } from '../types';
-import { compressToDataUrl, fileToDataUrl } from '../lib/media';
+import { compressToDataUrl, fileToDataUrl, makeThumb } from '../lib/media';
 import { reportError, toast } from '../lib/toast';
 import { cn } from '../lib/utils';
 
@@ -99,20 +99,18 @@ export function CameraView({ appId, settings, guest, count, editable, onCountCha
     };
   }, [cameraWanted, facing, retry]);
 
-  const save = (dataUrl: string, challenge: string) => {
+  const save = (dataUrl: string, thumb: string, challenge: string) => {
     if (!guest) return;
     onCountChange(1);
     const photoRef = doc(collection(db, `apps/${appId}/photos`));
     const createdAt = new Date().toISOString();
+    // The small preview and the full photo are saved together (both or neither).
     // Not awaited on purpose: with a weak signal the photo is queued on the
     // phone and uploads automatically when the connection comes back.
-    setDoc(photoRef, {
-      guestId: guest.id,
-      guestName: guest.name,
-      url: dataUrl,
-      challenge,
-      createdAt,
-    }).catch((err) => {
+    const batch = writeBatch(db);
+    batch.set(photoRef, { guestId: guest.id, guestName: guest.name, thumb, challenge, createdAt });
+    batch.set(doc(db, `apps/${appId}/photoFull/${photoRef.id}`), { data: dataUrl, createdAt });
+    batch.commit().catch((err) => {
       onCountChange(-1);
       reportError(err, 'A photo could not be uploaded');
     });
@@ -153,10 +151,18 @@ export function CameraView({ appId, settings, guest, count, editable, onCountCha
     }
   };
 
-  const confirmUpload = () => {
-    if (!pending) return;
-    save(pending.dataUrl, pending.challenge);
-    setPending(null);
+  const confirmUpload = async () => {
+    if (!pending || busy) return;
+    setBusy(true);
+    try {
+      const thumb = await makeThumb(pending.dataUrl);
+      save(pending.dataUrl, thumb, pending.challenge);
+      setPending(null);
+    } catch (err) {
+      reportError(err, 'Could not upload the photo');
+    } finally {
+      setBusy(false);
+    }
   };
 
   if (!guest && !editable) {
@@ -278,10 +284,11 @@ export function CameraView({ appId, settings, guest, count, editable, onCountCha
                     <RotateCcw size={16} /> {c.retakePhotoLabel}
                   </button>
                   <button
-                    onClick={confirmUpload}
-                    className="flex-1 flex items-center justify-center gap-2 py-3 rounded-full bg-warm-olive text-on-primary text-xs font-sans font-bold uppercase tracking-widest"
+                    onClick={() => void confirmUpload()}
+                    disabled={busy}
+                    className="flex-1 flex items-center justify-center gap-2 py-3 rounded-full bg-warm-olive text-on-primary text-xs font-sans font-bold uppercase tracking-widest disabled:opacity-60"
                   >
-                    <Upload size={16} /> {c.uploadPhotoLabel}
+                    {busy ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} {c.uploadPhotoLabel}
                   </button>
                 </div>
               </div>

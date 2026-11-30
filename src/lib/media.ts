@@ -56,6 +56,19 @@ export async function fileToDataUrl(file: File, maxSize = 1600): Promise<string>
   }
 }
 
+/** Small preview of a photo for the dashboard grid (~400 px, usually 20–40 KB). */
+export async function makeThumb(dataUrl: string): Promise<string> {
+  const img = await loadImage(dataUrl);
+  const scale = Math.min(1, 400 / Math.max(img.naturalWidth, img.naturalHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas not supported');
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.7);
+}
+
 export function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

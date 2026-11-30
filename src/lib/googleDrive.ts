@@ -157,8 +157,9 @@ export function driveFileName(p: { id: string; guestName: string; createdAt: str
   return `${stamp}_${safeFileName(p.guestName)}_${p.id}.jpg`;
 }
 
-export async function uploadPhoto(token: string, folderId: string, p: Photo): Promise<void> {
-  const m = /^data:(image\/[a-z+]+);base64,(.+)$/.exec(p.url);
+/** Uploads one photo; `dataUrl` is the full photo (see lib/photos loadFullPhoto). */
+export async function uploadPhoto(token: string, folderId: string, p: Photo, dataUrl: string): Promise<void> {
+  const m = /^data:(image\/[a-z+]+);base64,(.+)$/.exec(dataUrl);
   if (!m) return; // not a stored photo (e.g. an old link): nothing to copy
   const bin = atob(m[2]);
   const bytes = new Uint8Array(bin.length);

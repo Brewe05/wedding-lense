@@ -14,6 +14,7 @@ import {
   uploadPhoto,
   type DriveToken,
 } from './googleDrive';
+import { loadFullPhoto } from './photos';
 import { toast } from './toast';
 
 export type DriveStatus = 'off' | 'other-account' | 'needs-access' | 'syncing' | 'done' | 'error';
@@ -41,7 +42,8 @@ interface Args {
   patchSettings: (fn: (s: Settings) => Settings) => void;
 }
 
-const isStored = (p: Photo) => p.url.startsWith('data:image/');
+// Photos saved in the app (not old links to elsewhere).
+const isStored = (p: Photo) => !!p.thumb || !!p.url?.startsWith('data:image/');
 
 /** Copies the current event's photos to the couple's Drive while an admin is signed in. */
 export function useDriveSync({ user, appId, appName, photos, settings, patchSettings }: Args): DriveSync {
@@ -98,11 +100,20 @@ export function useDriveSync({ user, appId, appName, photos, settings, patchSett
         setCopiedNames(new Set(names));
         // Oldest first, so the folder fills in the order of the day.
         const missing = photosRef.current.filter((p) => isStored(p) && !names!.has(driveFileName(p))).reverse();
+        let waiting = 0;
         for (const p of missing) {
-          await uploadPhoto(token.token, folder, p);
+          let full: string;
+          try {
+            full = await loadFullPhoto(appId, p);
+          } catch {
+            waiting++; // the full photo is still on its way from the guest's phone
+            continue;
+          }
+          await uploadPhoto(token.token, folder, p, full);
           names.add(driveFileName(p));
           setCopiedNames(new Set(names));
         }
+        if (waiting) window.setTimeout(() => void run(), 60_000);
       } while (again.current);
     } catch (err) {
       if (err instanceof DriveAuthError) {

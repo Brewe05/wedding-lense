@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BookHeart, Camera, Check, Heart, Home, Loader2, LogIn, LogOut, Mic, QrCode, Settings as SettingsIcon } from 'lucide-react';
-import { collection, collectionGroup, doc, onSnapshot, orderBy, query, setDoc, where } from 'firebase/firestore';
+import { collection, collectionGroup, doc, limit, onSnapshot, orderBy, query, setDoc, where } from 'firebase/firestore';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 
 import { auth, db } from './firebase';
@@ -27,7 +27,8 @@ const viewFromHash = (): View => {
   const h = window.location.hash.replace('#', '') as View;
   return VIEWS.includes(h) ? h : 'landing';
 };
-const initialAppId = new URLSearchParams(window.location.search).get('appId') || 'default';
+const GUEST_GUESTBOOK_LIMIT = 60;
+const initialAppId =new URLSearchParams(window.location.search).get('appId') || 'default';
 
 const keys = {
   settings: (appId: string) => `wl:${appId}:settings`,
@@ -229,25 +230,34 @@ export default function App() {
   );
 
   // ---------- Live data ----------
-  useEffect(
-    () =>
-      onSnapshot(
-        query(collection(db, `apps/${appId}/stories`), orderBy('order', 'asc')),
-        (snap) => setStories(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Story)),
-        (err) => reportError(err, 'Could not load the story'),
-      ),
-    [appId],
-  );
+  // Only download what is on screen, so 100+ guests at once stay well inside
+  // Firebase's free daily limits. The story (with its photos) loads once a
+  // guest opens it, and stays loaded after that.
+  const [storyOpened, setStoryOpened] = useState(view === 'gallery');
+  useEffect(() => {
+    if (view === 'gallery') setStoryOpened(true);
+  }, [view]);
+  const needStories = storyOpened || isAdmin;
+  useEffect(() => {
+    if (!needStories) return;
+    return onSnapshot(
+      query(collection(db, `apps/${appId}/stories`), orderBy('order', 'asc')),
+      (snap) => setStories(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Story)),
+      (err) => reportError(err, 'Could not load the story'),
+    );
+  }, [appId, needStories]);
 
+  // Guests see the newest messages; the couple sees all of them.
   const needGuestbook = view === 'guestbook' || isAdmin;
   useEffect(() => {
     if (!needGuestbook) return;
+    const base = collection(db, `apps/${appId}/guestbook`);
     return onSnapshot(
-      query(collection(db, `apps/${appId}/guestbook`), orderBy('createdAt', 'desc')),
+      isAdmin ? query(base, orderBy('createdAt', 'desc')) : query(base, orderBy('createdAt', 'desc'), limit(GUEST_GUESTBOOK_LIMIT)),
       (snap) => setGuestbook(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as GuestbookEntry)),
       (err) => reportError(err, 'Could not load the guestbook'),
     );
-  }, [appId, needGuestbook]);
+  }, [appId, needGuestbook, isAdmin]);
 
   useEffect(() => {
     if (!isAdmin) {

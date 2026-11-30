@@ -22,8 +22,10 @@ export interface Photo {
   id: string;
   guestId: string;
   guestName: string;
-  /** JPEG data URL (or an https link for photos made by older versions). */
-  url: string;
+  /** Small JPEG preview (~30 KB) for the dashboard grid. The full photo is in photoFull/{id}. */
+  thumb?: string;
+  /** Older photos: the full JPEG data URL (or an https link) stored here directly. */
+  url?: string;
   challenge?: string;
   createdAt: string;
 }
