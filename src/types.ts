@@ -136,6 +136,15 @@ export interface LayoutConfig {
   scale?: number;
 }
 
+export interface DriveSettings {
+  /** Copy every new photo to Google Drive. */
+  enabled: boolean;
+  /** Web app URL of the Apps Script in google-drive/Code.gs */
+  url: string;
+  /** Must match SECRET_KEY in the Apps Script. */
+  key: string;
+}
+
 export interface Settings {
   photoLimit: number;
   showChallenges: boolean;
@@ -147,6 +156,7 @@ export interface Settings {
   layout: Record<string, LayoutConfig>;
   /** 2 = positions are offsets (this version). Older layouts are ignored. */
   layoutVersion: number;
+  drive: DriveSettings;
 }
 
 export interface AppVersion {

@@ -83,7 +83,7 @@ export default function AdminDashboard(props: AdminProps) {
       )}
       {tab === 'text' && <TextTab settings={props.settings} patchSettings={props.patchSettings} />}
       {tab === 'story' && <StoryTab appId={props.appId} stories={props.stories} />}
-      {tab === 'photos' && <PhotosTab appId={props.appId} photos={props.photos} />}
+      {tab === 'photos' && <PhotosTab appId={props.appId} photos={props.photos} drive={props.settings.drive} />}
       {tab === 'messages' && <MessagesTab appId={props.appId} guests={props.guests} entries={props.guestbook} />}
       {tab === 'settings' && (
         <SettingsTab

@@ -10,6 +10,7 @@ import { applyTheme, isNightNow } from './theme';
 import type { AppVersion, Guest, GuestbookEntry, LayoutConfig, Photo, Settings, Story, View } from './types';
 import { cn, guestUrl, store, uid } from './lib/utils';
 import { reportError, toast } from './lib/toast';
+import { startDriveQueue } from './lib/drive';
 import { Toaster } from './components/Toaster';
 import { QRModal } from './components/QRModal';
 import { WelcomeOverlay, type InstallPromptEvent } from './components/WelcomeOverlay';
@@ -295,6 +296,9 @@ export default function App() {
   }, []);
   const night = isNightNow(settings.theme, new Date(clock));
   useEffect(() => applyTheme(settings, night), [settings, night]);
+
+  // ---------- Google Drive copies waiting on this phone ----------
+  useEffect(() => startDriveQueue(), []);
 
   // ---------- "Add to home screen" ----------
   useEffect(() => {

@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { deleteDoc, doc } from 'firebase/firestore';
-import { Download, Image as ImageIcon, Loader2, Trash2, X } from 'lucide-react';
+import { Download, HardDrive, Image as ImageIcon, Loader2, Trash2, X } from 'lucide-react';
 import { db } from '../firebase';
-import type { Photo } from '../types';
+import type { DriveSettings, Photo } from '../types';
+import { callDrive, driveFileName, driveReady, uploadToDrive } from '../lib/drive';
 import { dataUrlToBase64, downloadBlob, downloadUrl } from '../lib/media';
 import { reportError, toast } from '../lib/toast';
 import { cn, formatDateTime, safeFileName } from '../lib/utils';
@@ -16,10 +17,49 @@ function photoFileName(p: Photo, i: number) {
   return `${String(i + 1).padStart(4, '0')}_${safeFileName(p.guestName)}_${stamp}.jpg`;
 }
 
-export function PhotosTab({ appId, photos }: { appId: string; photos: Photo[] }) {
+export function PhotosTab({ appId, photos, drive }: { appId: string; photos: Photo[]; drive: DriveSettings }) {
   const [shown, setShown] = useState(PAGE);
   const [open, setOpen] = useState<Photo | null>(null);
   const [zipping, setZipping] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState<string | null>(null);
+
+  const syncDrive = async () => {
+    if (!driveReady(drive)) return;
+    setSyncing('Checking Drive...');
+    let copied = 0;
+    let failed = 0;
+    try {
+      const { names = [] } = await callDrive(drive.url, { action: 'list', key: drive.key, event: appId });
+      const missing = photos.filter((p) => p.url.startsWith('data:') && !names.some((n) => n.includes(p.id)));
+      for (let i = 0; i < missing.length; i++) {
+        const p = missing[i];
+        setSyncing(`Copying ${i + 1} / ${missing.length}`);
+        try {
+          await uploadToDrive(drive, {
+            id: p.id,
+            event: appId,
+            name: driveFileName(p),
+            data: p.url,
+            description: [p.guestName, p.challenge].filter(Boolean).join(' · '),
+          });
+          copied++;
+        } catch (err) {
+          failed++;
+          console.warn('Drive copy failed', p.id, err);
+        }
+      }
+      toast(
+        missing.length === 0
+          ? 'Google Drive already has every photo.'
+          : `Copied ${copied} photo${copied === 1 ? '' : 's'} to Google Drive${failed ? `, ${failed} failed (press again to retry)` : ''}.`,
+        failed ? 'error' : 'success',
+      );
+    } catch (err) {
+      reportError(err, 'Could not reach Google Drive');
+    } finally {
+      setSyncing(null);
+    }
+  };
 
   const remove = (p: Photo) => {
     if (open?.id === p.id) setOpen(null);
@@ -69,9 +109,16 @@ export function PhotosTab({ appId, photos }: { appId: string; photos: Photo[] })
         title={`Guest Photos (${photos.length})`}
         icon={<ImageIcon size={20} />}
         actions={
+          <>
+          {driveReady(drive) && (
+            <button onClick={syncDrive} disabled={!photos.length || !!syncing} className={cn(smallBtn, 'bg-warm-cream text-warm-olive border border-warm-olive/20')}>
+              {syncing ? <Loader2 size={14} className="animate-spin" /> : <HardDrive size={14} />} {syncing ?? 'Copy missing to Drive'}
+            </button>
+          )}
           <button onClick={downloadAll} disabled={!photos.length || !!zipping} className={cn(smallBtn, 'bg-warm-olive text-on-primary')}>
             {zipping ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} {zipping ?? 'Download all (.zip)'}
           </button>
+          </>
         }
       >
         <p className="text-xs font-sans text-warm-muted -mt-3">

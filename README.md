@@ -11,6 +11,7 @@ Guests scan a QR code, type their name, and can:
 As the couple (admin) you can change **everything**: colours (day and night), fonts, text size,
 corner roundness, background picture, every piece of text, the layout (drag blocks around), and
 even add your own CSS. You can see and download all photos (as a zip), voice notes and messages.
+Optionally every photo is also copied, compressed, into a folder in **your Google Drive**.
 
 No AI and no paid APIs. The site is plain files hosted free on **GitHub Pages**; photos and
 messages are stored in a free **Firebase Firestore** database (the "Spark" free plan is enough —
@@ -56,6 +57,25 @@ The Firebase web config is not a secret – it is safe to be public. Security co
 1. In the GitHub repository: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 2. Push to the `main` branch. The workflow in `.github/workflows/deploy.yml` builds the app and
    publishes it. Watch progress under the **Actions** tab (takes ~1–2 minutes).
+
+### 3. Google Drive copies (optional, recommended)
+
+Every photo can also be saved into a **Wedding Lens Photos** folder in your Google Drive, using a
+tiny free Google Apps Script that runs on your own account (no API keys, no billing).
+
+1. Dashboard → **Settings → Google Drive** → **Copy setup script** (your secret key is put in it for you).
+2. Open <https://script.google.com> with the Google account whose Drive should get the photos →
+   New project → delete everything → paste.
+3. **Deploy → New deployment → Web app**, *Execute as:* **Me**, *Who has access:* **Anyone** → Deploy →
+   allow the permissions (Google may warn the app is unverified: *Advanced → Go to project*; it is
+   your own script).
+4. Copy the **Web app URL** (ends with `/exec`), paste it into the dashboard, press **Test connection**,
+   then switch on **Copy new photos to Google Drive**.
+
+Photos taken without signal are kept on the guest's phone and sent later. Dashboard → Photos →
+**Copy missing to Drive** fills any gaps (e.g. photos taken before Drive was set up); it skips
+photos that are already there, so it is safe to press again. The script source is
+[`google-drive/Code.gs`](google-drive/Code.gs).
 
 ---
 
