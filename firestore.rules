@@ -1,134 +1,96 @@
 rules_version = '2';
+
+// Security rules for The Wedding Lens.
+// Publish them in Firebase console → Firestore Database → Rules
+// (or run `npx firebase-tools deploy --only firestore:rules`).
+//
+// Data model (everything lives under apps/{appId}, "default" is the main wedding):
+//   apps/{appId}                      { name, createdAt }                      admin only
+//   apps/{appId}/settings/config      design, text and options                 everyone reads, admin writes
+//   apps/{appId}/stories/{id}         { imageUrl, text, order, ... }           everyone reads, admin writes
+//   apps/{appId}/guests/{id}          { name, letter, createdAt }              guests create, admin reads
+//   apps/{appId}/photos/{id}          { guestId, guestName, url, ... }         guests create, admin reads
+//   apps/{appId}/guestbook/{id}       { guestName, message, hasAudio, ... }    guests create, everyone reads
+//   apps/{appId}/guestbookAudio/{id}  { data, createdAt }                      guests create, everyone reads
+//
+// Photos and voice notes are stored as data URLs inside documents (max 1 MiB
+// each), so no Firebase Storage / paid plan is needed.
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // ===============================================================
-    // Assumed Data Model
-    // ===============================================================
-    //
-    // Collection: apps
-    // Document ID: appId
-    // Fields:
-    //   - name: string (required)
-    //   - createdAt: string (ISO 8601)
-    //
-    // Collection: apps/{appId}/settings
-    // Document ID: config
-    // Fields:
-    //   - photoLimit: number (required)
-    //   - theme: map (optional)
-    //   - galleryStyle: string (enum: list, slideshow)
-    //   - layout: map (optional)
-    //
-    // Collection: apps/{appId}/guests
-    // Document ID: guestId
-    // Fields:
-    //   - name: string (required, 1-100 chars)
-    //   - letter: string (optional)
-    //   - createdAt: string (ISO 8601)
-    //
-    // Collection: apps/{appId}/photos
-    // Document ID: photoId
-    // Fields:
-    //   - guestId: string (required)
-    //   - guestName: string (optional)
-    //   - url: string (required, max 5MB)
-    //   - challenge: string (optional)
-    //   - createdAt: string (ISO 8601)
-    //
-    // Collection: apps/{appId}/stories
-    // Document ID: storyId
-    // Fields:
-    //   - imageUrl: string (required)
-    //   - text: string (required)
-    //   - order: number (required)
-    //   - rotation: number (optional)
-    //   - scale: number (optional)
-    //   - createdAt: string (ISO 8601)
-    //
-    // Collection: apps/{appId}/guestbook
-    // Document ID: entryId
-    // Fields:
-    //   - guestId: string (required)
-    //   - audioUrl: string (optional)
-    //   - transcription: string (optional)
-    //   - createdAt: string (ISO 8601)
-    //
-    // ===============================================================
 
-    // ===============================================================
-    // Helper Functions
-    // ===============================================================
-    function isAuthenticated() {
-      return request.auth != null;
-    }
-    
+    // Keep this list in sync with ADMIN_EMAILS in src/defaults.ts
     function isAdmin() {
-      return isAuthenticated() && 
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
-         (request.auth.token.email == "whatswatt.co.za@gmail.com" && request.auth.token.email_verified == true) ||
-         (request.auth.token.email == "brentwelsford@gmail.com" && request.auth.token.email_verified == true));
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in [
+          'whatswatt.co.za@gmail.com',
+          'brentwelsford@gmail.com'
+        ];
     }
 
-    function isValidString(val, min, max) {
+    function isString(val, min, max) {
       return val is string && val.size() >= min && val.size() <= max;
     }
 
-    function isValidTimestamp(val) {
-      return val is string && val.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z$");
+    function optString(data, field, max) {
+      return !(field in data) || data[field] == null || isString(data[field], 0, max);
     }
 
-    // ===============================================================
-    // Apps & Subcollections
-    // ===============================================================
-    
+    function isTimestamp(val) {
+      return val is string && val.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z$');
+    }
+
     match /apps/{appId} {
       allow read: if true;
       allow write: if isAdmin();
 
-      // Settings
-      match /settings/config {
+      match /settings/{docId} {
         allow read: if true;
         allow write: if isAdmin();
       }
 
-      // Guests
-      match /guests/{guestId} {
-        allow read: if true;
-        allow create: if isValidString(request.resource.data.name, 1, 100) &&
-                        isValidTimestamp(request.resource.data.createdAt);
-        allow update, delete: if isAdmin();
-      }
-
-      // Photos
-      match /photos/{photoId} {
-        allow read: if true;
-        allow create: if isValidString(request.resource.data.url, 1, 5242880) && // 5MB limit
-                        isValidTimestamp(request.resource.data.createdAt);
-        allow update, delete: if isAdmin();
-      }
-
-      // Stories
       match /stories/{storyId} {
         allow read: if true;
         allow write: if isAdmin();
       }
 
-      // Guestbook
-      match /guestbook/{entryId} {
-        allow read: if true;
-        allow create: if isValidTimestamp(request.resource.data.createdAt);
+      // Guest sign-ups, including their private note for the couple.
+      match /guests/{guestId} {
+        allow read: if isAdmin();
+        allow create: if isString(request.resource.data.name, 1, 100)
+          && optString(request.resource.data, 'letter', 5000)
+          && isTimestamp(request.resource.data.createdAt);
         allow update, delete: if isAdmin();
       }
-    }
 
-    // ===============================================================
-    // Users (for RBAC)
-    // ===============================================================
-    match /users/{userId} {
-      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
-      allow write: if isAdmin();
+      // Disposable-camera photos: only the couple can see them.
+      match /photos/{photoId} {
+        allow read: if isAdmin();
+        allow create: if isString(request.resource.data.guestId, 1, 64)
+          && isString(request.resource.data.guestName, 1, 100)
+          && isString(request.resource.data.url, 1, 1000000)
+          && optString(request.resource.data, 'challenge', 500)
+          && isTimestamp(request.resource.data.createdAt);
+        allow update, delete: if isAdmin();
+      }
+
+      // Guestbook messages (text). Voice notes live in guestbookAudio.
+      match /guestbook/{entryId} {
+        allow read: if true;
+        allow create: if isString(request.resource.data.guestId, 1, 64)
+          && isString(request.resource.data.guestName, 1, 100)
+          && optString(request.resource.data, 'message', 5000)
+          && isTimestamp(request.resource.data.createdAt);
+        allow update, delete: if isAdmin();
+      }
+
+      match /guestbookAudio/{entryId} {
+        allow read: if true;
+        allow create: if isString(request.resource.data.data, 1, 1000000)
+          && isTimestamp(request.resource.data.createdAt);
+        allow update, delete: if isAdmin();
+      }
     }
   }
 }

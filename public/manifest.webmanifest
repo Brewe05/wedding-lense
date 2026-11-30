@@ -1,0 +1,13 @@
+{
+  "name": "The Wedding Lens",
+  "short_name": "Wedding Lens",
+  "description": "A digital disposable camera and guestbook for our wedding.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f5f0",
+  "theme_color": "#5A5A40",
+  "icons": [
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

@@ -1,3 +1,16 @@
+export type FontKey =
+  | 'classic'
+  | 'modern'
+  | 'script'
+  | 'calligraphy'
+  | 'minimal'
+  | 'baskerville'
+  | 'montserrat';
+
+export type ThemeMode = 'auto' | 'day' | 'night';
+export type Underline = 'none' | 'fancy' | 'double' | 'wave';
+export type View = 'landing' | 'camera' | 'guestbook' | 'gallery' | 'admin';
+
 export interface Guest {
   id: string;
   name: string;
@@ -9,6 +22,7 @@ export interface Photo {
   id: string;
   guestId: string;
   guestName: string;
+  /** JPEG data URL (or an https link for photos made by older versions). */
   url: string;
   challenge?: string;
   createdAt: string;
@@ -28,40 +42,111 @@ export interface GuestbookEntry {
   id: string;
   guestId: string;
   guestName: string;
-  audioUrl?: string;
+  /** Written message. */
+  message?: string;
+  /** True when a voice note is stored in guestbookAudio/{id}. */
+  hasAudio?: boolean;
+  mimeType?: string;
+  /** Legacy fields from the AI version. */
   transcription?: string;
+  audioUrl?: string;
   createdAt: string;
 }
 
 export interface ThemeSettings {
+  // Day palette
   primaryColor: string;
   backgroundColor: string;
+  cardColor: string;
   textColor: string;
-  fontStyle: 'classic' | 'modern' | 'script' | 'minimal';
-  headingUnderline: 'none' | 'fancy' | 'double' | 'wave';
-  backgroundImageUrl?: string;
-  backgroundBlur?: number;
-  backgroundOpacity?: number;
-  darkPrimaryColor?: string;
-  darkBackgroundColor?: string;
-  darkTextColor?: string;
+  mutedColor: string;
+  buttonTextColor: string;
+  // Night palette
+  darkPrimaryColor: string;
+  darkBackgroundColor: string;
+  darkCardColor: string;
+  darkTextColor: string;
+  darkMutedColor: string;
+  darkButtonTextColor: string;
+  // When to use the night palette
+  themeMode: ThemeMode;
+  nightStartHour: number;
+  nightEndHour: number;
+  /** Legacy (v0) flag, only read when themeMode is missing. */
   autoDarkMode?: boolean;
+  // Typography & shape
+  fontStyle: FontKey;
+  bodyFont: FontKey;
+  baseFontSize: number;
+  cornerRadius: number;
+  headingUnderline: Underline;
+  // Background picture
+  backgroundImageUrl: string;
+  backgroundBlur: number;
+  backgroundOpacity: number;
+  /** Veil of the page colour over the picture so text stays readable (0-0.9). */
+  backgroundVeil: number;
+  // Anything else
+  customCss: string;
+}
+
+export interface ContentSettings {
+  siteTitle: string;
+  coupleNames: string;
+  weddingDate: string;
+  footerText: string;
+
+  landingTitle: string;
+  landingSubtitle: string;
+  nameLabel: string;
+  namePlaceholder: string;
+  noteLabel: string;
+  notePlaceholder: string;
+  startButton: string;
+
+  navHome: string;
+  navStory: string;
+  navCamera: string;
+  navGuestbook: string;
+
+  cameraTitle: string;
+  challengeLabel: string;
+  outOfFilmMessage: string;
+
+  guestbookTitle: string;
+  guestbookSubtitle: string;
+
+  galleryTitle: string;
+  galleryEmpty: string;
+
+  welcomeTitle: string;
+  welcomeText: string;
+
+  qrTitle: string;
+  qrText: string;
+
+  /** One photo challenge per line (blank lines are ignored). */
+  challenges: string[];
 }
 
 export interface LayoutConfig {
   x: number;
   y: number;
-  width?: number;
-  height?: number;
   rotation?: number;
   scale?: number;
 }
 
 export interface Settings {
   photoLimit: number;
-  theme?: ThemeSettings;
-  galleryStyle?: 'list' | 'slideshow';
-  layout?: Record<string, LayoutConfig>;
+  showChallenges: boolean;
+  guestbookPublic: boolean;
+  galleryStyle: 'list' | 'slideshow';
+  slideshowSeconds: number;
+  theme: ThemeSettings;
+  content: ContentSettings;
+  layout: Record<string, LayoutConfig>;
+  /** 2 = positions are offsets (this version). Older layouts are ignored. */
+  layoutVersion: number;
 }
 
 export interface AppVersion {

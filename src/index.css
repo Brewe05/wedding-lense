@@ -1,49 +1,82 @@
-@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Inter:wght@300;400;500;600&family=Dancing+Script:wght@400;700&family=Playfair+Display:ital,wght@0,400;0,700;1,400&display=swap');
 @import "tailwindcss";
 
-@theme {
-  --font-serif: "Cormorant Garamond", serif;
-  --font-body: "Libre Baskerville", serif;
-  --font-sans: "Inter", sans-serif;
-  --font-script: "Dancing Script", cursive;
-  --font-display: "Playfair Display", serif;
-  
-  --color-warm-cream: var(--bg-color, #f5f5f0);
-  --color-warm-olive: var(--primary-color, #5A5A40);
-  --color-warm-ink: var(--text-color, #1a1a1a);
-  --color-warm-paper: #ffffff;
+/*
+ * All colours, fonts and corner sizes come from CSS variables that the admin
+ * controls (see src/theme.ts). The values in :root are only first-paint defaults.
+ */
+@theme inline {
+  --font-serif: var(--heading-font);
+  --font-body: var(--body-font);
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+
+  --color-warm-cream: var(--bg-color);
+  --color-warm-olive: var(--primary-color);
+  --color-warm-ink: var(--text-color);
+  --color-warm-paper: var(--card-color);
+  --color-warm-muted: var(--muted-color);
+  --color-on-primary: var(--on-primary-color);
+
+  --radius-card: var(--radius);
+  --radius-btn: calc(var(--radius) * 0.5);
+}
+
+:root {
+  --primary-color: #5a5a40;
+  --bg-color: #f5f5f0;
+  --card-color: #ffffff;
+  --text-color: #1a1a1a;
+  --muted-color: #6b6b60;
+  --on-primary-color: #ffffff;
+  --heading-font: "Cormorant Garamond", Georgia, serif;
+  --body-font: "Libre Baskerville", Georgia, serif;
+  --radius: 32px;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
-  background-color: var(--bg-color, #f5f5f0);
-  color: var(--text-color, #1a1a1a);
-  font-family: var(--body-font, "Libre Baskerville"), serif;
+  background-color: var(--bg-color);
+  color: var(--text-color);
+  font-family: var(--body-font);
+  transition: background-color 0.6s ease, color 0.6s ease;
 }
 
-h1, h2, h3, h4, .serif {
-  font-family: var(--heading-font, "Cormorant Garamond"), serif;
+h1, h2, h3, h4 {
+  font-family: var(--heading-font);
+}
+
+button:not(:disabled) {
+  cursor: pointer;
 }
 
 .underline-fancy {
   position: relative;
+  display: inline-block;
 }
 .underline-fancy::after {
   content: '';
   position: absolute;
-  bottom: -4px;
-  left: 0;
-  width: 100%;
+  bottom: -6px;
+  left: 25%;
+  width: 50%;
   height: 2px;
-  background: var(--primary-color, #5A5A40);
-  transform: scaleX(0.5);
-  transition: transform 0.3s ease;
+  background: var(--primary-color);
 }
 
 .underline-double {
-  border-bottom: 3px double var(--primary-color, #5A5A40);
+  display: inline-block;
+  border-bottom: 4px double var(--primary-color);
+  padding-bottom: 4px;
 }
 
 .underline-wave {
-  text-decoration: underline wavy var(--primary-color, #5A5A40);
+  text-decoration: underline wavy var(--primary-color);
+  text-underline-offset: 10px;
+  text-decoration-thickness: 2px;
 }
 
+.safe-bottom {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
