@@ -401,6 +401,8 @@ export default function App() {
 
   const c = settings.content;
   const t = settings.theme;
+  // The camera page is full screen once the guest has entered their name.
+  const cameraFullScreen = view === 'camera' && (!!guest || editable);
   const navItems: { v: View; label: string; icon: typeof Heart }[] = [
     { v: 'landing', label: c.navHome, icon: Home },
     { v: 'gallery', label: c.navStory, icon: BookHeart },
@@ -429,7 +431,13 @@ export default function App() {
         <div aria-hidden className="fixed inset-0 z-0 pointer-events-none bg-warm-cream" style={{ opacity: t.backgroundVeil }} />
       )}
 
-      <header className="px-4 md:px-6 py-4 flex justify-between items-center gap-4 border-b border-warm-olive/10 bg-warm-cream/80 backdrop-blur-md sticky top-0 z-50">
+      <header
+        className={cn(
+          'px-4 md:px-6 py-4 flex justify-between items-center gap-4 border-b border-warm-olive/10 bg-warm-cream/80 backdrop-blur-md sticky top-0 z-50',
+          // On phones the camera takes the whole screen, like the phone's own camera app.
+          cameraFullScreen && 'max-md:hidden',
+        )}
+      >
         <button onClick={() => navigate('landing')} className="flex items-center gap-2 min-w-0">
           <Heart className="text-warm-olive fill-warm-olive shrink-0" size={22} />
           <h1 className="text-xl md:text-2xl font-serif font-semibold tracking-tight truncate">{c.siteTitle}</h1>
@@ -541,7 +549,7 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {view !== 'admin' && (
+        {view !== 'admin' && !cameraFullScreen && (
           <footer className="mt-20 text-center space-y-2 text-xs font-sans text-warm-muted">
             {c.footerText && <p>{c.footerText}</p>}
             {!isAdmin && (
@@ -562,12 +570,20 @@ export default function App() {
         </div>
       )}
 
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-warm-paper/90 backdrop-blur-md border-t border-warm-olive/10 flex justify-around px-2 pt-3 safe-bottom z-50">
+      <nav
+        className={cn(
+          'md:hidden fixed bottom-0 left-0 right-0 backdrop-blur-md border-t flex justify-around px-2 pt-3 safe-bottom z-50',
+          cameraFullScreen ? 'bg-black/45 border-white/10' : 'bg-warm-paper/90 border-warm-olive/10',
+        )}
+      >
         {navItems.map(({ v, label, icon: Icon }) => (
           <button
             key={v}
             onClick={() => navigate(v)}
-            className={cn('flex flex-col items-center gap-1 min-w-0 flex-1', view === v ? 'text-warm-olive' : 'text-warm-muted')}
+            className={cn(
+              'flex flex-col items-center gap-1 min-w-0 flex-1',
+              cameraFullScreen ? (view === v ? 'text-white' : 'text-white/60') : view === v ? 'text-warm-olive' : 'text-warm-muted',
+            )}
           >
             <Icon size={20} />
             <span className="text-[10px] uppercase tracking-tight font-sans truncate max-w-full">{label}</span>
