@@ -14,7 +14,7 @@ rules_version = '2';
 //                                back only its own guestbook messages and voice notes.
 //
 // Data model (everything lives under apps/{appId}, "default" is the main wedding):
-//   apps/{appId}                      { name, createdAt }                      owners
+//   apps/{appId}                      { name, createdAt, deleting? }           owners (event admins may delete it once it is being removed)
 //   apps/{appId}/admins/{email}       { email, addedBy, addedAt }              owners write, event admins read
 //   apps/{appId}/settings/config      design, text and options                 everyone reads, event admins write
 //   apps/{appId}/settings/version     { settings, stories } change numbers     everyone reads, event admins write
@@ -85,13 +85,22 @@ service cloud.firestore {
       allow read: if signedInEmail();
     }
 
+    // The owner marked this event as being removed (apps/{appId}.deleting): its
+    // own admins may then delete it completely, after copying it to their Google
+    // Drive (see src/lib/useWeddingRemoval.ts).
+    function isBeingRemoved(appId) {
+      return get(/databases/$(database)/documents/apps/$(appId)).data.get('deleting', false) == true;
+    }
+
     match /apps/{appId} {
       allow read: if isEventAdmin(appId);
-      allow write: if isOwner();
+      allow create, update: if isOwner();
+      allow delete: if isOwner() || (isEventAdmin(appId) && resource.data.get('deleting', false) == true);
 
       match /usage/{docId} {
         allow read: if isEventAdmin(appId);
-        allow write: if isEventAdmin(appId)
+        allow delete: if isEventAdmin(appId);
+        allow create, update: if isEventAdmin(appId)
           && docId == 'storage'
           && request.resource.data.keys().hasOnly(['bytes', 'updatedAt'])
           && request.resource.data.bytes is int
@@ -109,7 +118,7 @@ service cloud.firestore {
           && request.resource.data.addedBy == myEmail()
           && isTimestamp(request.resource.data.addedAt);
         allow update: if false;
-        allow delete: if isOwner();
+        allow delete: if isOwner() || (isEventAdmin(appId) && isBeingRemoved(appId));
       }
 
       match /settings/{docId} {

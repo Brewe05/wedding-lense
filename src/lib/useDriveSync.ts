@@ -25,7 +25,7 @@ import { formatDateTime } from './utils';
 import { loadVoiceNote } from '../components/VoiceNote';
 import { toast } from './toast';
 
-export type DriveStatus = 'off' | 'other-account' | 'needs-access' | 'syncing' | 'done' | 'error';
+export type DriveStatus = 'off' | 'other-account' | 'scheduled' | 'needs-access' | 'syncing' | 'done' | 'error';
 
 export interface DriveSync {
   status: DriveStatus;
@@ -47,6 +47,14 @@ export interface DriveSync {
   freeing: boolean;
   /** `auto`: started by the storage check (see lib/useStorageUsage), not by a button. */
   freeUp: (auto?: boolean) => Promise<void>;
+  /** Photos, messages, voice notes and notes that are in Drive and could be deleted from Firebase completely. */
+  cleanable: number;
+  /** Deletes from Firebase everything Google Drive has (checked first), including previews and messages. */
+  cleanUp: () => Promise<void>;
+  /** The couple's copying window: copying only runs between these times. */
+  window: { from?: string; until?: string; open: boolean };
+  /** Checks Google Drive (not memory) has everything of this event; copies what is missing first. */
+  checkComplete: () => Promise<boolean>;
 }
 
 interface Args {
@@ -58,6 +66,16 @@ interface Args {
   guests: Guest[];
   settings: Settings;
   patchSettings: (fn: (s: Settings) => Settings) => void;
+  /** The owner removed this event: copy everything now, whatever the time window says. */
+  removing: boolean;
+}
+
+/** When copying is allowed: from syncFrom (or the wedding start) until syncUntil. */
+export function copyWindow(d: Settings['drive'], now = Date.now()) {
+  const from = d.syncFrom || d.weddingStart;
+  const until = d.syncUntil;
+  const open = (!from || now >= Date.parse(from)) && (!until || now <= Date.parse(until));
+  return { from, until, open };
 }
 
 /** One thing to copy into a guest's folder. */
@@ -73,6 +91,38 @@ interface SyncItem {
 const photoInFirebase = (p: Photo) => !p.fullInDrive && (!!p.thumb || !!p.url?.startsWith('data:image/'));
 // Voice notes stored in Firebase (not old links, not already moved to Drive).
 const voiceInFirebase = (e: GuestbookEntry) => !!e.hasAudio && !e.audioInDrive && !e.audioUrl;
+
+/** Is everything of this guestbook entry (its text and its voice note) in Drive? */
+function entryInDrive(e: GuestbookEntry, inDrive: Set<string>) {
+  const text = !!(e.message || e.transcription || '').trim();
+  const voice = !!e.hasAudio && !e.audioUrl;
+  if (!text && !voice) return false;
+  return (!text || inDrive.has(itemKey('msg', e.id))) && (!voice || inDrive.has(itemKey('voice', e.id)));
+}
+
+/** Firebase documents of this event whose contents are all in Drive (for "Clean up space"). */
+function cleanablePaths(appId: string, d: { photos: Photo[]; entries: GuestbookEntry[]; guests: Guest[] }, inDrive: Set<string>): string[] {
+  const base = `apps/${appId}`;
+  const paths: string[] = [];
+  for (const p of d.photos) {
+    if (inDrive.has(itemKey('photo', p.id))) paths.push(`${base}/photos/${p.id}`, `${base}/photoFull/${p.id}`);
+  }
+  for (const e of d.entries) {
+    if (entryInDrive(e, inDrive)) paths.push(`${base}/guestbook/${e.id}`, `${base}/guestbookAudio/${e.id}`);
+  }
+  for (const g of d.guests) {
+    if (g.letter?.trim() && inDrive.has(itemKey('note', g.id))) paths.push(`${base}/guests/${g.id}`);
+  }
+  return paths;
+}
+
+function cleanableCount(photos: Photo[], entries: GuestbookEntry[], guests: Guest[], inDrive: Set<string>) {
+  return (
+    photos.filter((p) => inDrive.has(itemKey('photo', p.id))).length +
+    entries.filter((e) => entryInDrive(e, inDrive)).length +
+    guests.filter((g) => g.letter?.trim() && inDrive.has(itemKey('note', g.id))).length
+  );
+}
 
 /** Everything of this event that belongs in the couple's Drive (oldest first). */
 function itemsToCopy(appId: string, photos: Photo[], entries: GuestbookEntry[], guests: Guest[]): SyncItem[] {
@@ -164,7 +214,7 @@ function itemsToCopy(appId: string, photos: Photo[], entries: GuestbookEntry[], 
 }
 
 /** Copies the current event's photos, voice notes and messages to the couple's Drive while an admin is signed in. */
-export function useDriveSync({ user, appId, appName, photos, entries, guests, settings, patchSettings }: Args): DriveSync {
+export function useDriveSync({ user, appId, appName, photos, entries, guests, settings, patchSettings, removing }: Args): DriveSync {
   const myEmail = (user?.email ?? '').toLowerCase();
   const { enabled, account } = settings.drive;
   const [token, setToken] = useState<DriveToken | null>(() => loadToken(myEmail));
@@ -203,7 +253,15 @@ export function useDriveSync({ user, appId, appName, photos, entries, guests, se
     return () => window.clearTimeout(t);
   }, [token]);
 
-  const active = !!user && enabled && !!account && account === myEmail && !!token;
+  // Re-check the copying window every 30 seconds.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(t);
+  }, []);
+  const win = copyWindow(settings.drive, now);
+  const connected = !!user && enabled && !!account && account === myEmail && !!token;
+  const active = connected && (win.open || removing);
 
   const run = useCallback(async () => {
     if (!token) return;
@@ -272,7 +330,7 @@ export function useDriveSync({ user, appId, appName, photos, entries, guests, se
     try {
       const t = await requestDriveAccess(user);
       setToken(t);
-      patchSettings((s) => ({ ...s, drive: { enabled: true, account: t.email } }));
+      patchSettings((s) => ({ ...s, drive: { ...s.drive, enabled: true, account: t.email } }));
       toast(`Connected! Photos, voice notes and messages will be copied to ${t.email}'s Google Drive.`, 'success');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not connect Google Drive', 'error');
@@ -282,7 +340,7 @@ export function useDriveSync({ user, appId, appName, photos, entries, guests, se
   }, [user, patchSettings]);
 
   const stop = useCallback(() => {
-    patchSettings((s) => ({ ...s, drive: { enabled: false, account: '' } }));
+    patchSettings((s) => ({ ...s, drive: { ...s.drive, enabled: false, account: '' } }));
     if (account === myEmail) forgetDriveAccess(true);
     setToken(null);
     copiedByEvent.current.clear();
@@ -357,9 +415,59 @@ export function useDriveSync({ user, appId, appName, photos, entries, guests, se
     photos.filter((p) => p.thumb && !p.fullInDrive && copiedIds.has(itemKey('photo', p.id))).length +
     entries.filter((e) => voiceInFirebase(e) && copiedIds.has(itemKey('voice', e.id))).length;
 
+  /**
+   * "Clean up space": deletes from Firebase everything of this event that
+   * Google Drive has (asked again right now): photos with their previews,
+   * guestbook messages with their voice notes, and the guests' notes. The
+   * dashboard no longer shows these; they are only in Google Drive. Story,
+   * design and guests without a note stay.
+   */
+  const cleanUp = useCallback(async () => {
+    if (!token || freeing) return;
+    setFreeing(true);
+    try {
+      const inDrive = await listCopiedItems(token.token, appId);
+      copiedByEvent.current.set(appId, inDrive);
+      setCopiedIds(new Set(inDrive));
+      const paths = cleanablePaths(appId, dataRef.current, inDrive);
+      if (!paths.length) {
+        toast('Nothing to clean up yet: only what is already in Google Drive is deleted.', 'info');
+        return;
+      }
+      for (let i = 0; i < paths.length; i += 450) {
+        const batch = writeBatch(db);
+        paths.slice(i, i + 450).forEach((path) => batch.delete(doc(db, path)));
+        await batch.commit();
+      }
+      toast('Cleaned up: everything already in Google Drive was deleted from Firebase. Find it in your Google Drive folder.', 'success');
+    } catch (err) {
+      if (err instanceof DriveAuthError) {
+        forgetDriveAccess();
+        setToken(null);
+        toast('Google Drive access expired. Reconnect Google Drive, then try again.', 'error');
+      } else {
+        toast(err instanceof Error ? err.message : 'Could not clean up', 'error');
+      }
+    } finally {
+      setFreeing(false);
+    }
+  }, [token, freeing, appId]);
+
+  const checkComplete = useCallback(async () => {
+    if (!token) return false;
+    const inDrive = await listCopiedItems(token.token, appId);
+    copiedByEvent.current.set(appId, inDrive);
+    setCopiedIds(new Set(inDrive));
+    const { photos: ps, entries: es, guests: gs } = dataRef.current;
+    const missing = itemsToCopy(appId, ps, es, gs).filter((it) => !inDrive.has(it.key));
+    if (missing.length) void run();
+    return missing.length === 0;
+  }, [token, appId, run]);
+
   let status: DriveStatus;
   if (!enabled || !account) status = 'off';
   else if (account !== myEmail) status = 'other-account';
+  else if (!win.open && !removing) status = 'scheduled';
   else if (!token) status = 'needs-access';
   else if (running) status = 'syncing';
   else if (error) status = 'error';
@@ -377,8 +485,12 @@ export function useDriveSync({ user, appId, appName, photos, entries, guests, se
     connect,
     stop,
     freeable,
-    canFree: active,
+    canFree: connected,
     freeing,
     freeUp,
+    cleanable: cleanableCount(photos, entries, guests, copiedIds),
+    cleanUp,
+    window: win,
+    checkComplete,
   };
 }

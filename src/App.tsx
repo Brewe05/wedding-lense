@@ -27,6 +27,9 @@ import { cn, guestUrl, store, uid } from './lib/utils';
 import { reportError, toast } from './lib/toast';
 import { useDriveSync } from './lib/useDriveSync';
 import { useStorageUsage } from './lib/useStorageUsage';
+import { useIdleDisconnect } from './lib/useIdleDisconnect';
+import { useWeddingRemoval } from './lib/useWeddingRemoval';
+import { wipedEvents } from './lib/wipeWedding';
 import { Toaster } from './components/Toaster';
 import { QRModal } from './components/QRModal';
 import { WelcomeOverlay, type InstallPromptEvent } from './components/WelcomeOverlay';
@@ -250,7 +253,7 @@ export default function App() {
 
   // Older events have no version document yet: the couple's dashboard creates it.
   useEffect(() => {
-    if (!isAdmin || version?.appId !== appId || version.data !== null) return;
+    if (!isAdmin || version?.appId !== appId || version.data !== null || wipedEvents.has(appId)) return;
     const now = Date.now();
     setDoc(doc(db, versionPath(appId)), { settings: now, stories: now }, { merge: true }).catch(() => undefined);
   }, [isAdmin, appId, version]);
@@ -322,6 +325,7 @@ export default function App() {
   // The couple: the story live, so their edits show straight away.
   useEffect(() => {
     if (!isAdmin) return;
+    setStories([]); // not the previous event's chapters while this one loads
     return onSnapshot(
       storiesQuery(appId),
       (snap) => setStories(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Story)),
@@ -389,12 +393,12 @@ export default function App() {
   }, [authReady, authUser]);
 
   useEffect(() => {
-    if (!isAdmin) {
-      setPhotos([]);
-      setLoaded((l) => ({ ...l, photos: false, guests: false }));
-      setGuests([]);
-      return;
-    }
+    // Start empty for every event, so nothing acts on the previous event's lists
+    // (storage estimate, Drive copy, removal) while the new ones load.
+    setPhotos([]);
+    setGuests([]);
+    setLoaded((l) => ({ ...l, photos: false, guests: false }));
+    if (!isAdmin) return;
     const unsubPhotos = onSnapshot(
       query(collection(db, `apps/${appId}/photos`), orderBy('createdAt', 'desc')),
       (snap) => {
@@ -516,6 +520,8 @@ export default function App() {
   useEffect(() => applyTheme(settings, night), [settings, night]);
 
   // ---------- Copy photos to the couple's Google Drive (while an admin is signed in) ----------
+  // The owner removed this wedding (see lib/useWeddingRemoval).
+  const removingApp = !!apps.find((a) => a.id === appId)?.deleting;
   const drive = useDriveSync({
     user,
     appId,
@@ -525,12 +531,30 @@ export default function App() {
     guests,
     settings,
     patchSettings,
+    removing: removingApp,
+  });
+
+  // ---------- Disconnect from Firebase while the app is in the background ----------
+  // (after uploads finish). A couple's dashboard copying to Google Drive stays connected.
+  useIdleDisconnect(isAdmin && drive.canFree && (drive.window.open || removingApp));
+
+  // ---------- A wedding the owner removed: copy it to its Google Drive, then delete it ----------
+  const removal = useWeddingRemoval({
+    isAdmin,
+    isOwner,
+    appId,
+    app: apps.find((a) => a.id === appId),
+    ready: isAdmin && loaded.photos && loaded.guests && loaded.guestbook,
+    settings,
+    drive,
+    onDone: () => (isOwner ? switchApp('default') : navigate('landing')),
   });
 
   // ---------- Firebase storage estimate; frees up space automatically at 80% (couples and owners) ----------
   const storage = useStorageUsage({
     enabled: isAdmin,
-    ready: isAdmin && loaded.photos && loaded.guests && loaded.guestbook,
+    // No storage estimate for a wedding that is being deleted (it would be written again).
+    ready: isAdmin && loaded.photos && loaded.guests && loaded.guestbook && !removingApp && !wipedEvents.has(appId),
     appId,
     photos,
     entries: guestbook,
@@ -689,6 +713,7 @@ export default function App() {
                     onSignOut={adminLogout}
                     drive={drive}
                     storage={storage}
+                    removalPhase={removal.phase}
                     isOwner={isOwner}
                   />
                 </Suspense>

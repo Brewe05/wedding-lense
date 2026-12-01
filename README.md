@@ -75,6 +75,18 @@ and `Note for the couple.txt`. Sign in with that account → Dashboard → **Set
 (`drive.file`), nothing else in your Drive. (The Google Drive API must be enabled in the Firebase
 project's Google Cloud project; it is for `wedding-lense-c9a50`.)
 
+**When to copy:** in Settings → Google Drive the couple sets when the wedding starts and when copying
+should start (and optionally stop). Copying runs during those times while a dashboard signed in as the
+Drive account is open (e.g. a laptop at the venue).
+
+**Removing a wedding** (owners, Settings → Weddings / Events) deletes all its data from Firebase to free
+up space. With Google Drive linked, everything is first copied there: this finishes when that wedding's
+dashboard is opened with its Drive connected, and Drive is checked before anything is deleted. Without
+Drive it is deleted straight away. "Delete now" skips the remaining copy.
+
+While the app is in the background on a phone, it disconnects from Firebase once its uploads are done,
+and reconnects when opened again.
+
 Google only gives a website Drive access while the person is on it, for about an hour at a time, so
 copying runs while that couple's dashboard is open and catches up on anything missing the next time
 (press **Reconnect** when it says paused). Photos are always kept in the dashboard as well. Other
@@ -101,7 +113,9 @@ Good to know:
   1 GB in use by all weddings together. At **80%** the full photos and voice notes already in Google
   Drive are removed from Firebase **automatically** (Drive is checked first), while a dashboard with
   Google Drive connected is open; there is no server on the free plan to do it in the background.
-  **Free up space now** does the same by hand. Previews and written messages stay in the dashboard.
+  **Free up space, keep previews** does the same by hand. **Clean up space** goes further: it deletes
+  from Firebase every photo (with its preview), voice note, message and note that Google Drive has
+  (checked first); they are then only in Google Drive. The story and design stay.
   This needs the rules in `firestore.rules` to be published (see step 1.3).
 - Guests' phones keep a copy of the design and the story and only download them again when you change
   them, which keeps Firebase's free download allowance (10 GB/month) for photos. Avoid editing the
