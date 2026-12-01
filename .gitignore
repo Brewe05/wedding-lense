@@ -6,3 +6,6 @@ coverage/
 .DS_Store
 *.log
 .env*
+
+# Firebase emulator logs
+*-debug.log

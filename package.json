@@ -7,7 +7,9 @@
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port=3000 --host=0.0.0.0",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "emulators": "npx --yes firebase-tools@13 emulators:start --only firestore,auth --project wedding-lense-c9a50",
+    "test": "npx --yes firebase-tools@13 emulators:exec --only firestore,auth --project wedding-lense-c9a50 \"node --test tests/\""
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

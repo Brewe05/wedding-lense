@@ -19,7 +19,7 @@ import { bumpVersion, versionPath, type ContentVersion } from './lib/contentVers
 import { ensureVisitorId } from './lib/guestAuth';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 
-import { auth, db } from './firebase';
+import { auth, db, emulatorTestLogin } from './firebase';
 import { isOwnerEmail, resolveSettings } from './defaults';
 import { applyTheme, isNightNow } from './theme';
 import type { AppVersion, Guest, GuestbookEntry, LayoutConfig, Photo, Settings, Story, View } from './types';
@@ -118,6 +118,11 @@ export default function App() {
   }, []);
 
   // ---------- Auth ----------
+  // Local testing only: ?testLogin=<email> signs in on the emulator (see firebase.ts).
+  useEffect(() => {
+    emulatorTestLogin().catch((err) => reportError(err, 'Test sign-in failed'));
+  }, []);
+
   useEffect(
     () =>
       onAuthStateChanged(auth, (u) => {

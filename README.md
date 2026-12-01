@@ -135,6 +135,18 @@ npm run preview   # serve the built site
 
 To sign in as admin locally, `localhost` must be in Firebase's Authorized domains (it is by default).
 
+## Testing
+
+`npm test` starts local Firebase emulators (a private copy of Firestore and sign-in on your computer,
+never the real project) and runs the checks in `tests/`: the security rules for guests, couples and
+owners (uploads, private messages, storage estimates, free-up/clean-up, removing a wedding) and the
+app's storage and copy-window logic. It needs Java 11 or newer.
+
+To click through the app on the emulators: `npm run emulators`, then `node tests/seed-emulator.mjs`,
+then start the site with `VITE_EMULATOR=1` (see the top of `tests/seed-emulator.mjs`). Open
+`/?testLogin=couple@example.com#admin` to be the couple without a Google window. Google Drive is
+not emulated.
+
 ## Project layout
 
 ```
