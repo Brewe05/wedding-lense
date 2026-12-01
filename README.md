@@ -75,6 +75,18 @@ and `Note for the couple.txt`. Sign in with that account → Dashboard → **Set
 (`drive.file`), nothing else in your Drive. (The Google Drive API must be enabled in the Firebase
 project's Google Cloud project; it is for `wedding-lense-c9a50`.)
 
+**When to copy:** in Settings → Google Drive the couple sets when the wedding starts and when copying
+should start (and optionally stop). Copying runs during those times while a dashboard signed in as the
+Drive account is open (e.g. a laptop at the venue).
+
+**Removing a wedding** (owners, Settings → Weddings / Events) deletes all its data from Firebase to free
+up space. With Google Drive linked, everything is first copied there: this finishes when that wedding's
+dashboard is opened with its Drive connected, and Drive is checked before anything is deleted. Without
+Drive it is deleted straight away. "Delete now" skips the remaining copy.
+
+While the app is in the background on a phone, it disconnects from Firebase once its uploads are done,
+and reconnects when opened again.
+
 Google only gives a website Drive access while the person is on it, for about an hour at a time, so
 copying runs while that couple's dashboard is open and catches up on anything missing the next time
 (press **Reconnect** when it says paused). Photos are always kept in the dashboard as well. Other

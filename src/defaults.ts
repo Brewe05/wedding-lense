@@ -197,6 +197,8 @@ function definedOnly<T extends object>(obj: unknown): Partial<T> {
   return out as Partial<T>;
 }
 
+const isoOrUndefined = (v: unknown) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v : undefined);
+
 const num = (v: unknown, fallback: number, min: number, max: number) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
 
@@ -238,6 +240,9 @@ export function resolveSettings(raw: unknown): Settings {
     drive: {
       enabled: r.drive?.enabled === true && typeof r.drive?.account === 'string' && r.drive.account !== '',
       account: typeof r.drive?.account === 'string' ? r.drive.account.toLowerCase() : '',
+      weddingStart: isoOrUndefined(r.drive?.weddingStart),
+      syncFrom: isoOrUndefined(r.drive?.syncFrom),
+      syncUntil: isoOrUndefined(r.drive?.syncUntil),
     },
   };
 }

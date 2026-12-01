@@ -5,6 +5,7 @@ import type { AppVersion, Guest, GuestbookEntry, Photo, Settings, Story, View } 
 import { cn, store } from '../lib/utils';
 import type { DriveSync } from '../lib/useDriveSync';
 import type { StorageUsage } from '../lib/useStorageUsage';
+import type { RemovalPhase } from '../lib/useWeddingRemoval';
 import { StorageCard } from './StorageCard';
 import { DriveBanner } from './DriveCard';
 import { DesignTab } from './DesignTab';
@@ -32,6 +33,7 @@ export interface AdminProps {
   onSignOut: () => void;
   drive: DriveSync;
   storage: StorageUsage;
+  removalPhase: RemovalPhase;
   /** Owners manage events and each event's admins; event admins only see their own event. */
   isOwner: boolean;
 }
@@ -61,6 +63,25 @@ export default function AdminDashboard(props: AdminProps) {
         <h2 className="text-4xl font-serif italic text-warm-olive">Dashboard</h2>
         <p className="text-[11px] uppercase tracking-widest font-sans font-bold text-warm-muted">Editing: {appName}</p>
       </div>
+
+      {props.removalPhase !== 'none' && (
+        <div className="p-4 rounded-card bg-red-50 border border-red-200 font-sans text-sm space-y-1 text-red-800">
+          <p className="font-bold">This wedding is being removed by the owner.</p>
+          {props.removalPhase === 'waiting-drive' && (
+            <p className="text-xs">
+              First everything is copied to {props.settings.drive.account}'s Google Drive. Sign in as {props.settings.drive.account} and connect Google
+              Drive (Settings → Google Drive) on this dashboard to continue. Nothing is deleted before that.
+            </p>
+          )}
+          {props.removalPhase === 'copying' && (
+            <p className="text-xs">
+              Copying everything to Google Drive ({props.drive.copied} of {props.drive.total}). Keep this page open: once Google Drive has it all, the
+              wedding is deleted from the app.
+            </p>
+          )}
+          {props.removalPhase === 'deleting' && <p className="text-xs">Everything is in Google Drive. Deleting the wedding from the app...</p>}
+        </div>
+      )}
 
       <DriveBanner drive={props.drive} onOpenSettings={() => setTab('settings')} />
       <StorageCard

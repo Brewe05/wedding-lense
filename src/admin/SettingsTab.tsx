@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { collection, deleteDoc, doc, getDocs, setDoc, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, setDoc, writeBatch } from 'firebase/firestore';
+import { wipeWedding } from '../lib/wipeWedding';
 import { bumpVersion } from '../lib/contentVersion';
-import { Layers, Link2, LogOut, QrCode, Settings as SettingsIcon, Trash2 } from 'lucide-react';
+import { Layers, Link2, Loader2, LogOut, QrCode, Settings as SettingsIcon, Trash2 } from 'lucide-react';
 import { db } from '../firebase';
-import { DEFAULT_SETTINGS } from '../defaults';
+import { DEFAULT_SETTINGS, resolveSettings } from '../defaults';
 import type { AppVersion, Settings } from '../types';
 import type { DriveSync } from '../lib/useDriveSync';
 import { reportError, toast } from '../lib/toast';
@@ -62,13 +63,40 @@ export function SettingsTab({ appId, apps, settings, userEmail, patchSettings, o
     }
   };
 
-  // Removing an event also removes its admins, so the couple loses access to it.
-  const removeApp = async (id: string) => {
+  // Weddings being deleted on this device right now (with progress).
+  const [wiping, setWiping] = useState<Record<string, string>>({});
+
+  const wipeNow = async (id: string, name: string) => {
+    setWiping((w) => ({ ...w, [id]: 'Deleting...' }));
     try {
-      const admins = await getDocs(collection(db, `apps/${id}/admins`));
-      await Promise.all(admins.docs.map((d) => deleteDoc(d.ref)));
-      await deleteDoc(doc(db, 'apps', id));
+      await wipeWedding(id, (done, total) => setWiping((w) => ({ ...w, [id]: `Deleting ${done} / ${total}` })));
+      toast(`"${name}" was deleted from the app.`, 'success');
       if (id === appId) onSwitchApp('default');
+    } catch (err) {
+      reportError(err, 'Could not delete the wedding');
+    } finally {
+      setWiping(({ [id]: _, ...rest }) => rest);
+    }
+  };
+
+  /**
+   * Removing a wedding deletes all its data from Firebase to free up space.
+   * With Google Drive linked, everything is first copied there: that happens on
+   * the wedding's own dashboard with that Drive connected (lib/useWeddingRemoval).
+   */
+  const removeApp = async (a: AppVersion) => {
+    try {
+      const cfg = await getDoc(doc(db, `apps/${a.id}/settings/config`));
+      const d = resolveSettings(cfg.exists() ? cfg.data() : null).drive;
+      await setDoc(doc(db, 'apps', a.id), { deleting: true, deleteRequestedAt: new Date().toISOString() }, { merge: true });
+      if (d.enabled && d.account) {
+        toast(
+          `"${a.name}" will first be copied completely to ${d.account}'s Google Drive, then deleted. This happens when ${d.account} opens this wedding's dashboard with Google Drive connected.`,
+          'info',
+        );
+      } else {
+        await wipeNow(a.id, a.name);
+      }
     } catch (err) {
       reportError(err, 'Could not remove the wedding');
     }
@@ -98,7 +126,7 @@ export function SettingsTab({ appId, apps, settings, userEmail, patchSettings, o
         </p>
       </Card>
 
-      <DriveCard drive={drive} />
+      <DriveCard drive={drive} settings={settings} patchSettings={patchSettings} />
 
       <AdminsCard appId={appId} appName={appName} userEmail={userEmail} isOwner={isOwner} />
 
@@ -150,6 +178,17 @@ export function SettingsTab({ appId, apps, settings, userEmail, patchSettings, o
               <div className="min-w-0">
                 <p className="font-sans font-bold text-sm truncate">{a.name}</p>
                 <p className="text-[10px] font-sans text-warm-muted">ID: {a.id}</p>
+                {wiping[a.id] ? (
+                  <p className="text-[10px] font-sans text-red-500 flex items-center gap-1">
+                    <Loader2 size={10} className="animate-spin" /> {wiping[a.id]}
+                  </p>
+                ) : (
+                  a.deleting && (
+                    <p className="text-[10px] font-sans text-red-500">
+                      Being removed: waiting until everything is copied to its Google Drive (on its dashboard, with that Drive connected).
+                    </p>
+                  )
+                )}
               </div>
               <div className="flex gap-2 shrink-0">
                 <button
@@ -162,9 +201,24 @@ export function SettingsTab({ appId, apps, settings, userEmail, patchSettings, o
                 >
                   {appId === a.id ? 'Active' : 'Switch'}
                 </button>
-                {isOwner && a.id !== 'default' && (
-                  <ConfirmButton onConfirm={() => removeApp(a.id)} confirmLabel="Remove?" className="p-1 text-red-400 hover:bg-red-50 rounded-lg" title="Remove from list">
+                {isOwner && a.id !== 'default' && !wiping[a.id] && !a.deleting && (
+                  <ConfirmButton
+                    onConfirm={() => void removeApp(a)}
+                    confirmLabel="Remove & delete all its data?"
+                    className="p-1 text-red-400 hover:bg-red-50 rounded-lg"
+                    title="Remove this wedding: copy it to its Google Drive, then delete all its data from Firebase"
+                  >
                     <Trash2 size={16} />
+                  </ConfirmButton>
+                )}
+                {isOwner && a.deleting && !wiping[a.id] && (
+                  <ConfirmButton
+                    onConfirm={() => void wipeNow(a.id, a.name)}
+                    confirmLabel="Delete without copying the rest?"
+                    className="px-2 py-1 rounded-lg text-[10px] font-sans font-bold uppercase tracking-widest text-red-500 border border-red-200"
+                    title="Delete now, even if not everything is in Google Drive yet"
+                  >
+                    Delete now
                   </ConfirmButton>
                 )}
               </div>

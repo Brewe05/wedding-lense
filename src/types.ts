@@ -157,6 +157,12 @@ export interface DriveSettings {
   enabled: boolean;
   /** The couple login (Google email) whose Drive gets the photos. */
   account: string;
+  /** When the wedding starts (ISO time). Copying starts then unless syncFrom is set. */
+  weddingStart?: string;
+  /** Copy to Drive from this time (ISO); empty: from weddingStart, or straight away. */
+  syncFrom?: string;
+  /** Stop copying at this time (ISO); empty: no end. */
+  syncUntil?: string;
 }
 
 export interface Settings {
@@ -176,4 +182,7 @@ export interface AppVersion {
   id: string;
   name: string;
   createdAt: string;
+  /** The owner removed it: it is copied to its Google Drive, then deleted completely (see lib/useWeddingRemoval). */
+  deleting?: boolean;
+  deleteRequestedAt?: string;
 }
