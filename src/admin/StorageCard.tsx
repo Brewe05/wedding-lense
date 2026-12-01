@@ -1,4 +1,4 @@
-import { Database, Loader2, Sparkles } from 'lucide-react';
+import { Database, Loader2, Sparkles, Trash2 } from 'lucide-react';
 import type { AppVersion } from '../types';
 import type { DriveSync } from '../lib/useDriveSync';
 import type { StorageUsage } from '../lib/useStorageUsage';
@@ -55,12 +55,32 @@ export function StorageCard({ usage, drive: d, appId, apps, isOwner, onOpenSetti
 
       <div className="flex flex-wrap items-center gap-2">
         {d.canFree ? (
-          d.freeable > 0 || d.freeing ? (
-            <ConfirmButton onConfirm={() => void d.freeUp()} confirmLabel={`Remove ${d.freeable} from Firebase?`} className={cn(smallBtn, 'bg-warm-olive text-on-primary')}>
-              {d.freeing ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} Free up space now ({d.freeable})
-            </ConfirmButton>
+          d.freeable > 0 || d.cleanable > 0 || d.freeing ? (
+            <>
+              {d.freeable > 0 && (
+                <ConfirmButton
+                  onConfirm={() => void d.freeUp()}
+                  confirmLabel={`Remove ${d.freeable} full versions from Firebase?`}
+                  className={cn(smallBtn, 'bg-warm-cream text-warm-olive border border-warm-olive/20')}
+                  title="Keeps small previews and messages in the dashboard"
+                >
+                  <Sparkles size={14} /> Free up space, keep previews ({d.freeable})
+                </ConfirmButton>
+              )}
+              {d.cleanable > 0 && (
+                <ConfirmButton
+                  onConfirm={() => void d.cleanUp()}
+                  confirmLabel={`Delete ${d.cleanable} from Firebase? They stay in Google Drive`}
+                  className={cn(smallBtn, 'bg-warm-olive text-on-primary')}
+                  title="Deletes from Firebase every photo, message, voice note and note that is already in Google Drive"
+                >
+                  {d.freeing ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />} Clean up space ({d.cleanable})
+                </ConfirmButton>
+              )}
+              {d.freeing && <Loader2 size={14} className="animate-spin text-warm-olive" />}
+            </>
           ) : (
-            <span className="text-[11px] text-warm-muted">Nothing to free up yet: items are removed only once they are in Google Drive.</span>
+            <span className="text-[11px] text-warm-muted">Nothing to clean up yet: only what is already in Google Drive can be removed.</span>
           )
         ) : (
           <>
@@ -71,6 +91,12 @@ export function StorageCard({ usage, drive: d, appId, apps, isOwner, onOpenSetti
           </>
         )}
       </div>
+      {d.canFree && d.cleanable > 0 && (
+        <p className="text-[11px] text-warm-muted">
+          <b>Clean up space</b> deletes from Firebase every photo, voice note, message and note that Google Drive has (it is checked first). They then show
+          only in Google Drive, not in this dashboard. The story and design stay.
+        </p>
+      )}
     </div>
   );
 }

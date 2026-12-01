@@ -113,7 +113,9 @@ Good to know:
   1 GB in use by all weddings together. At **80%** the full photos and voice notes already in Google
   Drive are removed from Firebase **automatically** (Drive is checked first), while a dashboard with
   Google Drive connected is open; there is no server on the free plan to do it in the background.
-  **Free up space now** does the same by hand. Previews and written messages stay in the dashboard.
+  **Free up space, keep previews** does the same by hand. **Clean up space** goes further: it deletes
+  from Firebase every photo (with its preview), voice note, message and note that Google Drive has
+  (checked first); they are then only in Google Drive. The story and design stay.
   This needs the rules in `firestore.rules` to be published (see step 1.3).
 - Guests' phones keep a copy of the design and the story and only download them again when you change
   them, which keeps Firebase's free download allowance (10 GB/month) for photos. Avoid editing the

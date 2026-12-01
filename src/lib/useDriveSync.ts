@@ -47,6 +47,10 @@ export interface DriveSync {
   freeing: boolean;
   /** `auto`: started by the storage check (see lib/useStorageUsage), not by a button. */
   freeUp: (auto?: boolean) => Promise<void>;
+  /** Photos, messages, voice notes and notes that are in Drive and could be deleted from Firebase completely. */
+  cleanable: number;
+  /** Deletes from Firebase everything Google Drive has (checked first), including previews and messages. */
+  cleanUp: () => Promise<void>;
   /** The couple's copying window: copying only runs between these times. */
   window: { from?: string; until?: string; open: boolean };
   /** Checks Google Drive (not memory) has everything of this event; copies what is missing first. */
@@ -87,6 +91,38 @@ interface SyncItem {
 const photoInFirebase = (p: Photo) => !p.fullInDrive && (!!p.thumb || !!p.url?.startsWith('data:image/'));
 // Voice notes stored in Firebase (not old links, not already moved to Drive).
 const voiceInFirebase = (e: GuestbookEntry) => !!e.hasAudio && !e.audioInDrive && !e.audioUrl;
+
+/** Is everything of this guestbook entry (its text and its voice note) in Drive? */
+function entryInDrive(e: GuestbookEntry, inDrive: Set<string>) {
+  const text = !!(e.message || e.transcription || '').trim();
+  const voice = !!e.hasAudio && !e.audioUrl;
+  if (!text && !voice) return false;
+  return (!text || inDrive.has(itemKey('msg', e.id))) && (!voice || inDrive.has(itemKey('voice', e.id)));
+}
+
+/** Firebase documents of this event whose contents are all in Drive (for "Clean up space"). */
+function cleanablePaths(appId: string, d: { photos: Photo[]; entries: GuestbookEntry[]; guests: Guest[] }, inDrive: Set<string>): string[] {
+  const base = `apps/${appId}`;
+  const paths: string[] = [];
+  for (const p of d.photos) {
+    if (inDrive.has(itemKey('photo', p.id))) paths.push(`${base}/photos/${p.id}`, `${base}/photoFull/${p.id}`);
+  }
+  for (const e of d.entries) {
+    if (entryInDrive(e, inDrive)) paths.push(`${base}/guestbook/${e.id}`, `${base}/guestbookAudio/${e.id}`);
+  }
+  for (const g of d.guests) {
+    if (g.letter?.trim() && inDrive.has(itemKey('note', g.id))) paths.push(`${base}/guests/${g.id}`);
+  }
+  return paths;
+}
+
+function cleanableCount(photos: Photo[], entries: GuestbookEntry[], guests: Guest[], inDrive: Set<string>) {
+  return (
+    photos.filter((p) => inDrive.has(itemKey('photo', p.id))).length +
+    entries.filter((e) => entryInDrive(e, inDrive)).length +
+    guests.filter((g) => g.letter?.trim() && inDrive.has(itemKey('note', g.id))).length
+  );
+}
 
 /** Everything of this event that belongs in the couple's Drive (oldest first). */
 function itemsToCopy(appId: string, photos: Photo[], entries: GuestbookEntry[], guests: Guest[]): SyncItem[] {
@@ -379,6 +415,44 @@ export function useDriveSync({ user, appId, appName, photos, entries, guests, se
     photos.filter((p) => p.thumb && !p.fullInDrive && copiedIds.has(itemKey('photo', p.id))).length +
     entries.filter((e) => voiceInFirebase(e) && copiedIds.has(itemKey('voice', e.id))).length;
 
+  /**
+   * "Clean up space": deletes from Firebase everything of this event that
+   * Google Drive has (asked again right now): photos with their previews,
+   * guestbook messages with their voice notes, and the guests' notes. The
+   * dashboard no longer shows these; they are only in Google Drive. Story,
+   * design and guests without a note stay.
+   */
+  const cleanUp = useCallback(async () => {
+    if (!token || freeing) return;
+    setFreeing(true);
+    try {
+      const inDrive = await listCopiedItems(token.token, appId);
+      copiedByEvent.current.set(appId, inDrive);
+      setCopiedIds(new Set(inDrive));
+      const paths = cleanablePaths(appId, dataRef.current, inDrive);
+      if (!paths.length) {
+        toast('Nothing to clean up yet: only what is already in Google Drive is deleted.', 'info');
+        return;
+      }
+      for (let i = 0; i < paths.length; i += 450) {
+        const batch = writeBatch(db);
+        paths.slice(i, i + 450).forEach((path) => batch.delete(doc(db, path)));
+        await batch.commit();
+      }
+      toast('Cleaned up: everything already in Google Drive was deleted from Firebase. Find it in your Google Drive folder.', 'success');
+    } catch (err) {
+      if (err instanceof DriveAuthError) {
+        forgetDriveAccess();
+        setToken(null);
+        toast('Google Drive access expired. Reconnect Google Drive, then try again.', 'error');
+      } else {
+        toast(err instanceof Error ? err.message : 'Could not clean up', 'error');
+      }
+    } finally {
+      setFreeing(false);
+    }
+  }, [token, freeing, appId]);
+
   const checkComplete = useCallback(async () => {
     if (!token) return false;
     const inDrive = await listCopiedItems(token.token, appId);
@@ -414,6 +488,8 @@ export function useDriveSync({ user, appId, appName, photos, entries, guests, se
     canFree: connected,
     freeing,
     freeUp,
+    cleanable: cleanableCount(photos, entries, guests, copiedIds),
+    cleanUp,
     window: win,
     checkComplete,
   };

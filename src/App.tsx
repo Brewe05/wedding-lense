@@ -325,6 +325,7 @@ export default function App() {
   // The couple: the story live, so their edits show straight away.
   useEffect(() => {
     if (!isAdmin) return;
+    setStories([]); // not the previous event's chapters while this one loads
     return onSnapshot(
       storiesQuery(appId),
       (snap) => setStories(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Story)),
@@ -392,12 +393,12 @@ export default function App() {
   }, [authReady, authUser]);
 
   useEffect(() => {
-    if (!isAdmin) {
-      setPhotos([]);
-      setLoaded((l) => ({ ...l, photos: false, guests: false }));
-      setGuests([]);
-      return;
-    }
+    // Start empty for every event, so nothing acts on the previous event's lists
+    // (storage estimate, Drive copy, removal) while the new ones load.
+    setPhotos([]);
+    setGuests([]);
+    setLoaded((l) => ({ ...l, photos: false, guests: false }));
+    if (!isAdmin) return;
     const unsubPhotos = onSnapshot(
       query(collection(db, `apps/${appId}/photos`), orderBy('createdAt', 'desc')),
       (snap) => {
