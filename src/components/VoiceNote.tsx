@@ -8,6 +8,7 @@ import { reportError, toast } from '../lib/toast';
 /** Load a voice note's audio from Firestore. Returns null if it is not uploaded yet. */
 export async function loadVoiceNote(appId: string, entry: GuestbookEntry): Promise<string | null> {
   if (entry.audioUrl) return entry.audioUrl;
+  if (entry.audioInDrive) throw new Error("This voice note was moved to the couple's Google Drive to free up space.");
   const snap = await getDoc(doc(db, `apps/${appId}/guestbookAudio/${entry.id}`));
   return snap.exists() ? (snap.data().data as string) : null;
 }

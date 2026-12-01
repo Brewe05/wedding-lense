@@ -23,11 +23,13 @@ export const store = {
       return fallback;
     }
   },
-  set(key: string, value: unknown) {
+  /** Returns false when it could not be saved (storage full or unavailable). */
+  set(key: string, value: unknown): boolean {
     try {
       localStorage.setItem(key, JSON.stringify(value));
+      return true;
     } catch {
-      /* storage full or unavailable: ignore */
+      return false;
     }
   },
   remove(key: string) {

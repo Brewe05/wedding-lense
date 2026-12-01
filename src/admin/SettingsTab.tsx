@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { collection, deleteDoc, doc, getDocs, setDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocs, setDoc, writeBatch } from 'firebase/firestore';
+import { bumpVersion } from '../lib/contentVersion';
 import { Layers, Link2, LogOut, QrCode, Settings as SettingsIcon, Trash2 } from 'lucide-react';
 import { db } from '../firebase';
 import { DEFAULT_SETTINGS } from '../defaults';
@@ -45,7 +46,10 @@ export function SettingsTab({ appId, apps, settings, userEmail, patchSettings, o
     try {
       const now = new Date().toISOString();
       await setDoc(doc(db, 'apps', id), { name, createdAt: now });
-      await setDoc(doc(db, `apps/${id}/settings/config`), DEFAULT_SETTINGS);
+      const batch = writeBatch(db);
+      batch.set(doc(db, `apps/${id}/settings/config`), DEFAULT_SETTINGS);
+      bumpVersion(batch, id, 'settings', 'stories');
+      await batch.commit();
       if (newAdminEmail) {
         await setDoc(doc(db, `apps/${id}/admins/${newAdminEmail}`), { email: newAdminEmail, addedBy: userEmail.toLowerCase(), addedAt: now });
       }

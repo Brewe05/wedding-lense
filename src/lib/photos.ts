@@ -8,9 +8,12 @@ import { doc, getDoc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import type { Photo } from '../types';
 
+export const DRIVE_ONLY_PHOTO = 'This photo was moved to your Google Drive to free up space. Open it there (Settings → Google Drive → Open folder).';
+
 /** Full photo as a data URL (or link, for older photos). */
 export async function loadFullPhoto(appId: string, p: Photo): Promise<string> {
   if (p.url) return p.url;
+  if (p.fullInDrive) throw new Error(DRIVE_ONLY_PHOTO);
   const snap = await getDoc(doc(db, `apps/${appId}/photoFull/${p.id}`));
   const data = snap.exists() ? (snap.data().data as string | undefined) : undefined;
   if (!data) throw new Error('This photo is still uploading from the guest’s phone. Try again in a moment.');

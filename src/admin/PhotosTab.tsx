@@ -25,7 +25,7 @@ export function PhotosTab({ appId, photos }: { appId: string; photos: Photo[] })
   const openPhoto = (p: Photo) => {
     setOpen(p);
     setFull(p.url ? { id: p.id, url: p.url } : null);
-    if (!p.url)
+    if (!p.url && !p.fullInDrive)
       loadFullPhoto(appId, p)
         .then((url) => setFull({ id: p.id, url }))
         .catch((err) => reportError(err, 'Could not load the photo'));
@@ -51,10 +51,16 @@ export function PhotosTab({ appId, photos }: { appId: string; photos: Photo[] })
       const ordered = [...photos].reverse();
       let done = 0;
       let skipped = 0;
+      let inDrive = 0;
       // Fetch a few photos at a time (fast, without overloading a phone).
       const addOne = async (i: number) => {
         const p = ordered[i];
         try {
+          if (p.fullInDrive) {
+            inDrive++; // only in Google Drive now
+            done++;
+            return;
+          }
           const url = await loadFullPhoto(appId, p);
           if (url.startsWith('data:')) zip.file(photoFileName(p, i), dataUrlToBase64(url), { base64: true });
           else zip.file(photoFileName(p, i), await (await fetch(url)).blob());
@@ -73,7 +79,8 @@ export function PhotosTab({ appId, photos }: { appId: string; photos: Photo[] })
       setZipping('Compressing...');
       const blob = await zip.generateAsync({ type: 'blob' });
       downloadBlob(blob, `wedding-photos-${new Date().toISOString().slice(0, 10)}.zip`);
-      toast(`Downloaded ${ordered.length - skipped} photos${skipped ? ` (${skipped} skipped, try again later)` : ''}`, skipped ? 'info' : 'success');
+      const notes = [skipped ? `${skipped} skipped, try again later` : '', inDrive ? `${inDrive} only in your Google Drive` : ''].filter(Boolean).join('; ');
+      toast(`Downloaded ${ordered.length - skipped - inDrive} photos${notes ? ` (${notes})` : ''}`, notes ? 'info' : 'success');
     } catch (err) {
       reportError(err, 'Could not create the zip file');
     } finally {
@@ -151,12 +158,13 @@ export function PhotosTab({ appId, photos }: { appId: string; photos: Photo[] })
                 className="max-h-[75vh] max-w-full min-w-[60vw] md:min-w-0 rounded-xl shadow-2xl object-contain"
                 referrerPolicy="no-referrer"
               />
-              {full?.id !== open.id && <Loader2 className="absolute top-3 right-3 animate-spin text-white" size={20} />}
+              {full?.id !== open.id && !open.fullInDrive && <Loader2 className="absolute top-3 right-3 animate-spin text-white" size={20} />}
             </div>
             <div className="text-center text-white space-y-1 font-sans" onClick={(e) => e.stopPropagation()}>
               <p className="font-bold">{open.guestName}</p>
               <p className="text-xs opacity-70">{formatDateTime(open.createdAt)}</p>
               {open.challenge && <p className="text-sm italic opacity-80">"{open.challenge}"</p>}
+              {open.fullInDrive && <p className="text-xs opacity-70">Small preview: the full photo is in your Google Drive.</p>}
               <button
                 onClick={() => downloadOne(open, photos.length - 1 - photos.indexOf(open))}
                 className={cn(smallBtn, 'mt-2 bg-white text-black')}
