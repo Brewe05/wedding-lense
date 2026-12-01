@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { addDoc, collection, deleteDoc, doc, updateDoc, writeBatch } from 'firebase/firestore';
+import { collection, doc, writeBatch } from 'firebase/firestore';
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -7,6 +7,7 @@ import { BookHeart, GripVertical, Loader2, Plus, Trash2, Upload } from 'lucide-r
 import { db } from '../firebase';
 import type { Story } from '../types';
 import { fileToDataUrl } from '../lib/media';
+import { bumpVersion } from '../lib/contentVersion';
 import { reportError, toast } from '../lib/toast';
 import { cn } from '../lib/utils';
 import { Card, ConfirmButton, inputClass, labelClass, RangeField, useDraft } from './fields';
@@ -41,7 +42,9 @@ export function StoryTab({ appId, stories }: { appId: string; stories: Story[] }
     setBusy(true);
     try {
       const order = stories.length ? Math.max(...stories.map((s) => s.order ?? 0)) + 1 : 0;
-      await addDoc(collection(db, `apps/${appId}/stories`), {
+      // Saved with a new story version, so guests' phones know to download the story again.
+      const batch = writeBatch(db);
+      batch.set(doc(collection(db, `apps/${appId}/stories`)), {
         imageUrl: image.trim(),
         text: text.trim(),
         order,
@@ -49,6 +52,8 @@ export function StoryTab({ appId, stories }: { appId: string; stories: Story[] }
         scale: 1,
         createdAt: new Date().toISOString(),
       });
+      bumpVersion(batch, appId, 'stories');
+      await batch.commit();
       setText('');
       setImage('');
       toast('Chapter added', 'success');
@@ -66,6 +71,7 @@ export function StoryTab({ appId, stories }: { appId: string; stories: Story[] }
     const reordered = arrayMove(stories, from, to);
     const batch = writeBatch(db);
     reordered.forEach((s, i) => batch.update(doc(db, `apps/${appId}/stories/${s.id}`), { order: i }));
+    bumpVersion(batch, appId, 'stories');
     try {
       await batch.commit();
     } catch (err) {
@@ -153,7 +159,14 @@ export function StoryTab({ appId, stories }: { appId: string; stories: Story[] }
 function StoryItem({ appId, story, index }: { appId: string; story: Story; index: number }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: story.id });
   const path = `apps/${appId}/stories/${story.id}`;
-  const save = (data: Partial<Story>) => updateDoc(doc(db, path), data).catch((err) => reportError(err, 'Could not save the chapter'));
+  // Every change also gets a new story version (see lib/contentVersion).
+  const commit = (change: (batch: ReturnType<typeof writeBatch>) => void) => {
+    const batch = writeBatch(db);
+    change(batch);
+    bumpVersion(batch, appId, 'stories');
+    return batch.commit();
+  };
+  const save = (data: Partial<Story>) => commit((b) => b.update(doc(db, path), data)).catch((err) => reportError(err, 'Could not save the chapter'));
 
   const [text, setText] = useDraft(story.text, (v) => v.trim() && save({ text: v }), 700);
   const [rotation, setRotation] = useDraft(story.rotation ?? 0, (v) => save({ rotation: v }), 300);
@@ -188,7 +201,7 @@ function StoryItem({ appId, story, index }: { appId: string; story: Story; index
           />
         </div>
         <ConfirmButton
-          onConfirm={() => deleteDoc(doc(db, path)).catch((err) => reportError(err, 'Could not delete the chapter'))}
+          onConfirm={() => commit((b) => b.delete(doc(db, path))).catch((err) => reportError(err, 'Could not delete the chapter'))}
           confirmLabel="Delete?"
           className="p-2 text-red-400 hover:bg-red-50 rounded-lg shrink-0"
           title="Delete chapter"

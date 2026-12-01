@@ -1,7 +1,21 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BookHeart, Camera, Check, Heart, Home, Loader2, LogIn, LogOut, Mic, QrCode, Settings as SettingsIcon } from 'lucide-react';
-import { collection, collectionGroup, doc, onSnapshot, orderBy, query, setDoc, where } from 'firebase/firestore';
+import {
+  collection,
+  collectionGroup,
+  doc,
+  getDoc,
+  getDocs,
+  getDocsFromCache,
+  onSnapshot,
+  orderBy,
+  query,
+  setDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { bumpVersion, versionPath, type ContentVersion } from './lib/contentVersion';
 import { ensureVisitorId } from './lib/guestAuth';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 
@@ -12,6 +26,7 @@ import type { AppVersion, Guest, GuestbookEntry, LayoutConfig, Photo, Settings, 
 import { cn, guestUrl, store, uid } from './lib/utils';
 import { reportError, toast } from './lib/toast';
 import { useDriveSync } from './lib/useDriveSync';
+import { useStorageUsage } from './lib/useStorageUsage';
 import { Toaster } from './components/Toaster';
 import { QRModal } from './components/QRModal';
 import { WelcomeOverlay, type InstallPromptEvent } from './components/WelcomeOverlay';
@@ -34,6 +49,9 @@ const keys = {
   settings: (appId: string) => `wl:${appId}:settings`,
   guest: (appId: string) => `wl:${appId}:guest`,
   count: (appId: string, guestId: string) => `wl:${appId}:count:${guestId}`,
+  // Which version of the design / story this phone already has a copy of.
+  settingsVersion: (appId: string) => `wl:${appId}:settingsVersion`,
+  storiesVersion: (appId: string) => `wl:${appId}:storiesVersion`,
 };
 
 export default function App() {
@@ -54,13 +72,15 @@ export default function App() {
   // Last known settings are cached on the device so the right design shows instantly.
   const [settings, setSettings] = useState<Settings>(() => resolveSettings(store.get(keys.settings(initialAppId), null)));
   const settingsRef = useRef(settings);
-  const pendingSave = useRef<{ path: string; data: Settings; timer: number } | null>(null);
+  const pendingSave = useRef<{ path: string; appId: string; data: Settings; timer: number } | null>(null);
 
   const [stories, setStories] = useState<Story[]>([]);
   const [guestbook, setGuestbook] = useState<GuestbookEntry[]>([]);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [guests, setGuests] = useState<Guest[]>([]);
   const [apps, setApps] = useState<AppVersion[]>([]);
+  // Whether the dashboard's lists have fully arrived from the server (for the storage estimate).
+  const [loaded, setLoaded] = useState({ photos: false, guests: false, guestbook: false });
 
   const [guest, setGuest] = useState<Guest | null>(() => store.get(keys.guest(initialAppId), null));
   const [photoCount, setPhotoCount] = useState(0);
@@ -181,7 +201,11 @@ export default function App() {
     if (!p) return;
     window.clearTimeout(p.timer);
     pendingSave.current = null;
-    setDoc(doc(db, p.path), p.data).catch((err) => reportError(err, 'Could not save your changes'));
+    // Saved together with a new version number, so guests' phones know to download it again.
+    const batch = writeBatch(db);
+    batch.set(doc(db, p.path), p.data);
+    bumpVersion(batch, p.appId, 'settings');
+    batch.commit().catch((err) => reportError(err, 'Could not save your changes'));
   }, []);
 
   const patchSettings = useCallback(
@@ -191,7 +215,7 @@ export default function App() {
       setSettings(next);
       const path = `apps/${appIdRef.current}/settings/config`;
       if (pendingSave.current) window.clearTimeout(pendingSave.current.timer);
-      pendingSave.current = { path, data: next, timer: window.setTimeout(flushSettings, 600) };
+      pendingSave.current = { path, appId: appIdRef.current, data: next, timer: window.setTimeout(flushSettings, 600) };
     },
     [flushSettings],
   );
@@ -201,22 +225,77 @@ export default function App() {
     return () => window.removeEventListener('pagehide', flushSettings);
   }, [flushSettings]);
 
+  // ---------- Design & story versions (see lib/contentVersion) ----------
+  // One tiny document tells every phone when the design or story has changed.
+  // `appId` is kept with it so a version is never used for the wrong event.
+  const [version, setVersion] = useState<{ appId: string; data: ContentVersion | null } | null>(null);
   useEffect(() => {
+    setVersion(null);
+    return onSnapshot(
+      doc(db, versionPath(appId)),
+      (snap) => {
+        // "Not there" from the phone's cache may be out of date: wait for the server.
+        const fromCache = snap.metadata.fromCache;
+        const exists = snap.exists();
+        if (!exists && fromCache) return;
+        setVersion({ appId, data: exists ? (snap.data() as ContentVersion) : null });
+      },
+      () => setVersion({ appId, data: null }),
+    );
+  }, [appId]);
+  // null: not known yet. Number 0: this event has no version document (older events), so always download.
+  const versionData = version?.appId === appId ? version.data : undefined;
+  const settingsVersion = versionData === undefined ? null : (versionData?.settings ?? 0);
+  const storiesVersion = versionData === undefined ? null : (versionData?.stories ?? 0);
+
+  // Older events have no version document yet: the couple's dashboard creates it.
+  useEffect(() => {
+    if (!isAdmin || version?.appId !== appId || version.data !== null) return;
+    const now = Date.now();
+    setDoc(doc(db, versionPath(appId)), { settings: now, stories: now }, { merge: true }).catch(() => undefined);
+  }, [isAdmin, appId, version]);
+
+  const applyRawSettings = useCallback((id: string, raw: Record<string, unknown> | null) => {
+    const next = resolveSettings(raw);
+    settingsRef.current = next;
+    setSettings(next);
+    return store.set(keys.settings(id), raw);
+  }, []);
+
+  // The couple: the design live, so their edits show straight away.
+  useEffect(() => {
+    if (!isAdmin) return;
     const path = `apps/${appId}/settings/config`;
     return onSnapshot(
       doc(db, path),
       (snap) => {
         // Edits that are about to be saved win over what the server sent.
         if (pendingSave.current?.path === path) return;
-        const raw = snap.exists() ? snap.data() : null;
-        const next = resolveSettings(raw);
-        settingsRef.current = next;
-        setSettings(next);
-        store.set(keys.settings(appId), raw);
+        applyRawSettings(appId, snap.exists() ? snap.data() : null);
       },
       (err) => reportError(err, 'Could not load the wedding settings'),
     );
-  }, [appId]);
+  }, [appId, isAdmin, applyRawSettings]);
+
+  // Guests: the design is kept on the phone and only downloaded again when its
+  // version changes (or this phone has no copy yet).
+  useEffect(() => {
+    if (isAdmin || settingsVersion === null) return;
+    const have = store.get<number | null>(keys.settingsVersion(appId), null);
+    if (settingsVersion !== 0 && have === settingsVersion && store.get(keys.settings(appId), null) !== null) return;
+    let cancelled = false;
+    getDoc(doc(db, `apps/${appId}/settings/config`))
+      .then((snap) => {
+        if (cancelled) return;
+        const saved = applyRawSettings(appId, snap.exists() ? snap.data() : null);
+        // Only remember the version if this really came from the server and was stored.
+        if (saved && !snap.metadata.fromCache && settingsVersion !== 0) store.set(keys.settingsVersion(appId), settingsVersion);
+      })
+      .catch(() => undefined); // offline: keep showing the copy on the phone
+    return () => {
+      cancelled = true;
+    };
+  }, [appId, isAdmin, settingsVersion, applyRawSettings]);
 
   const updateLayout = useCallback(
     (id: string, layout: LayoutConfig | null) =>
@@ -238,14 +317,47 @@ export default function App() {
     if (view === 'gallery') setStoryOpened(true);
   }, [view]);
   const needStories = storyOpened || isAdmin;
+  const storiesQuery = useCallback((id: string) => query(collection(db, `apps/${id}/stories`), orderBy('order', 'asc')), []);
+
+  // The couple: the story live, so their edits show straight away.
   useEffect(() => {
-    if (!needStories) return;
+    if (!isAdmin) return;
     return onSnapshot(
-      query(collection(db, `apps/${appId}/stories`), orderBy('order', 'asc')),
+      storiesQuery(appId),
       (snap) => setStories(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Story)),
       (err) => reportError(err, 'Could not load the story'),
     );
-  }, [appId, needStories]);
+  }, [appId, isAdmin, storiesQuery]);
+
+  // Guests: the story (with its pictures) is kept in the phone's Firebase cache
+  // and only downloaded again when its version changes. The number of chapters
+  // is remembered too, so a cache that lost some of them is noticed.
+  useEffect(() => {
+    if (isAdmin || !needStories || storiesVersion === null) return;
+    let cancelled = false;
+    const show = (docs: { id: string; data: () => object }[]) => {
+      if (!cancelled) setStories(docs.map((d) => ({ id: d.id, ...d.data() }) as Story));
+    };
+    (async () => {
+      const have = store.get<{ v: number; count: number } | null>(keys.storiesVersion(appId), null);
+      if (storiesVersion !== 0 && have?.v === storiesVersion) {
+        try {
+          const cached = await getDocsFromCache(storiesQuery(appId));
+          if (cached.size === have.count) return show(cached.docs);
+        } catch {
+          /* not in the cache: download below */
+        }
+      }
+      const snap = await getDocs(storiesQuery(appId));
+      show(snap.docs);
+      if (!cancelled && !snap.metadata.fromCache && storiesVersion !== 0) {
+        store.set(keys.storiesVersion(appId), { v: storiesVersion, count: snap.size });
+      }
+    })().catch((err) => reportError(err, 'Could not load the story'));
+    return () => {
+      cancelled = true;
+    };
+  }, [appId, isAdmin, needStories, storiesVersion, storiesQuery]);
 
   // Guestbook messages are private: a guest only gets their own (matched by this
   // phone's private sign-in id); the event's admins get all of them.
@@ -253,6 +365,7 @@ export default function App() {
   const visitorUid = authUser?.uid ?? null;
   useEffect(() => {
     setGuestbook([]);
+    setLoaded((l) => ({ ...l, guestbook: false }));
     if (!needGuestbook) return;
     const base = collection(db, `apps/${appId}/guestbook`);
     if (!isAdmin && !visitorUid) return; // signing in anonymously first
@@ -263,6 +376,7 @@ export default function App() {
         const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as GuestbookEntry);
         list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
         setGuestbook(list);
+        if (!snap.metadata.fromCache) setLoaded((l) => (l.guestbook ? l : { ...l, guestbook: true }));
       },
       (err) => reportError(err, 'Could not load the guestbook'),
     );
@@ -277,17 +391,24 @@ export default function App() {
   useEffect(() => {
     if (!isAdmin) {
       setPhotos([]);
+      setLoaded((l) => ({ ...l, photos: false, guests: false }));
       setGuests([]);
       return;
     }
     const unsubPhotos = onSnapshot(
       query(collection(db, `apps/${appId}/photos`), orderBy('createdAt', 'desc')),
-      (snap) => setPhotos(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Photo)),
+      (snap) => {
+        setPhotos(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Photo));
+        if (!snap.metadata.fromCache) setLoaded((l) => (l.photos ? l : { ...l, photos: true }));
+      },
       (err) => reportError(err, 'Could not load the photos'),
     );
     const unsubGuests = onSnapshot(
       query(collection(db, `apps/${appId}/guests`), orderBy('createdAt', 'desc')),
-      (snap) => setGuests(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Guest)),
+      (snap) => {
+        setGuests(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Guest));
+        if (!snap.metadata.fromCache) setLoaded((l) => (l.guests ? l : { ...l, guests: true }));
+      },
       (err) => reportError(err, 'Could not load the guest notes'),
     );
     return () => {
@@ -400,8 +521,23 @@ export default function App() {
     appId,
     appName: apps.find((a) => a.id === appId)?.name ?? appId,
     photos,
+    entries: guestbook,
+    guests,
     settings,
     patchSettings,
+  });
+
+  // ---------- Firebase storage estimate; frees up space automatically at 80% (couples and owners) ----------
+  const storage = useStorageUsage({
+    enabled: isAdmin,
+    ready: isAdmin && loaded.photos && loaded.guests && loaded.guestbook,
+    appId,
+    photos,
+    entries: guestbook,
+    guests,
+    stories,
+    settings,
+    drive,
   });
 
   // ---------- "Add to home screen" ----------
@@ -552,6 +688,7 @@ export default function App() {
                     onShowQR={() => setShowQR(true)}
                     onSignOut={adminLogout}
                     drive={drive}
+                    storage={storage}
                     isOwner={isOwner}
                   />
                 </Suspense>

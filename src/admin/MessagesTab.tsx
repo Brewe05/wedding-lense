@@ -45,7 +45,7 @@ export function MessagesTab({ appId, guests, entries }: Props) {
 
   const removeEntry = (e: GuestbookEntry) => {
     deleteDoc(doc(db, `apps/${appId}/guestbook/${e.id}`)).catch((err) => reportError(err, 'Could not delete the message'));
-    if (e.hasAudio) deleteDoc(doc(db, `apps/${appId}/guestbookAudio/${e.id}`)).catch(() => undefined);
+    if (e.hasAudio && !e.audioInDrive) deleteDoc(doc(db, `apps/${appId}/guestbookAudio/${e.id}`)).catch(() => undefined);
   };
 
   const removeNote = (g: Guest) =>

@@ -4,7 +4,7 @@ import { cn } from '../lib/utils';
 import { Card, ConfirmButton, smallBtn } from './fields';
 
 function progress(d: DriveSync) {
-  return `${d.copied} of ${d.total} photo${d.total === 1 ? '' : 's'} in Drive`;
+  return `${d.copied} of ${d.total} item${d.total === 1 ? '' : 's'} in Drive`;
 }
 
 /** Settings → Google Drive. */
@@ -18,9 +18,10 @@ export function DriveCard({ drive: d }: { drive: DriveSync }) {
   return (
     <Card title="Google Drive" icon={<HardDrive size={20} />}>
       <p className="text-xs font-sans text-warm-muted -mt-3">
-        Every photo guests upload is also copied (already compressed) into the Google Drive of the couple account you are signed in with: a folder for the
-        wedding, inside it <b>a folder per guest</b>, and each photo named after <b>the challenge</b> it was taken for (with the time). The app can only see the
-        files it puts there, nothing else in your Drive. You can rename the folders; nothing is copied twice.
+        Every photo, voice note and message guests leave is also copied into the Google Drive of the couple account you are signed in with: a folder for
+        the wedding, inside it <b>a folder per guest</b> with their photos (named after <b>the challenge</b>, with the time), voice notes, guestbook messages
+        and their note for the couple. The app can only see the files it puts there, nothing else in your Drive. You can rename the folders; nothing is
+        copied twice.
       </p>
 
       {d.status === 'off' && (
@@ -80,8 +81,8 @@ export function DriveCard({ drive: d }: { drive: DriveSync }) {
       )}
 
       <p className="text-[11px] font-sans text-warm-muted">
-        Copying runs while a couple's dashboard is open (on any device); anything missed is copied the next time. Photos are always kept here in the dashboard
-        too.
+        Copying runs while a couple's dashboard is open (on any device); anything missed is copied the next time. Everything is also kept here in the
+        dashboard until space is freed up (see Firebase storage at the top of the dashboard).
       </p>
     </Card>
   );
@@ -93,7 +94,7 @@ export function DriveBanner({ drive: d, onOpenSettings }: { drive: DriveSync; on
     return (
       <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-card bg-warm-paper border border-warm-olive/20 font-sans text-sm">
         <span className="flex items-center gap-2">
-          <HardDrive size={16} className="text-warm-olive" /> Copying photos to {d.account}'s Google Drive is paused.
+          <HardDrive size={16} className="text-warm-olive" /> Copying to {d.account}'s Google Drive is paused.
         </span>
         <button onClick={() => void d.connect()} disabled={d.connecting} className={cn(smallBtn, 'bg-warm-olive text-on-primary')}>
           {d.connecting ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} Reconnect

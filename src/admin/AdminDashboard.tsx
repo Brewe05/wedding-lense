@@ -4,6 +4,8 @@ import { BookHeart, Image as ImageIcon, MessageSquare, Palette, Settings as Sett
 import type { AppVersion, Guest, GuestbookEntry, Photo, Settings, Story, View } from '../types';
 import { cn, store } from '../lib/utils';
 import type { DriveSync } from '../lib/useDriveSync';
+import type { StorageUsage } from '../lib/useStorageUsage';
+import { StorageCard } from './StorageCard';
 import { DriveBanner } from './DriveCard';
 import { DesignTab } from './DesignTab';
 import { MessagesTab } from './MessagesTab';
@@ -29,6 +31,7 @@ export interface AdminProps {
   onShowQR: () => void;
   onSignOut: () => void;
   drive: DriveSync;
+  storage: StorageUsage;
   /** Owners manage events and each event's admins; event admins only see their own event. */
   isOwner: boolean;
 }
@@ -60,6 +63,14 @@ export default function AdminDashboard(props: AdminProps) {
       </div>
 
       <DriveBanner drive={props.drive} onOpenSettings={() => setTab('settings')} />
+      <StorageCard
+        usage={props.storage}
+        drive={props.drive}
+        appId={props.appId}
+        apps={props.apps}
+        isOwner={props.isOwner}
+        onOpenSettings={() => setTab('settings')}
+      />
 
       <div className="sticky top-[76px] z-30 -mx-2 px-2 py-2 bg-warm-cream/90 backdrop-blur-md overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div className="flex gap-2 w-max">

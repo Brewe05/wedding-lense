@@ -169,8 +169,11 @@ export async function ensureFolder(
 export const weddingFolderTag = (appId: string) => `wedding:${appId}`;
 export const guestFolderTag = (appId: string, guestId: string) => `guest:${appId}:${guestId}`.slice(0, 100);
 
-/** Ids of the photos of this event already in Drive (in any folder, not in the bin). */
-export async function listCopiedPhotoIds(token: string, appId: string): Promise<Set<string>> {
+/**
+ * Everything of this event already in Drive (in any folder, not in the bin), as
+ * keys: "photo:<id>", "voice:<id>", "msg:<id>" and "note:<guestId>" (see itemKey).
+ */
+export async function listCopiedItems(token: string, appId: string): Promise<Set<string>> {
   const ids = new Set<string>();
   let pageToken = '';
   do {
@@ -179,7 +182,11 @@ export async function listCopiedPhotoIds(token: string, appId: string): Promise<
       token,
       `${API}/files?q=${query}&fields=nextPageToken,files(appProperties)&pageSize=1000${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`,
     );
-    for (const f of res.files ?? []) if (f.appProperties?.wl_photo) ids.add(f.appProperties.wl_photo);
+    for (const f of res.files ?? []) {
+      // Photos are tagged wl_photo (also by earlier versions); everything else wl_item.
+      if (f.appProperties?.wl_photo) ids.add(itemKey('photo', f.appProperties.wl_photo));
+      if (f.appProperties?.wl_item) ids.add(f.appProperties.wl_item);
+    }
     pageToken = res.nextPageToken ?? '';
   } while (pageToken);
   return ids;
@@ -195,42 +202,97 @@ function cleanName(s: string, fallback: string) {
   return t || fallback;
 }
 
-/** "Capture a toast mid-cheers (18.30.05).jpg" (the photo's local time). */
-export function driveFileName(p: { challenge?: string; createdAt: string }): string {
-  const d = new Date(p.createdAt || Date.now());
-  const time = isNaN(d.getTime()) ? '' : ` (${[d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join('.')})`;
-  return `${cleanName(p.challenge ?? '', 'No challenge')}${time}.jpg`;
+export type ItemKind = 'photo' | 'voice' | 'msg' | 'note';
+/** How an item is recognised in Drive (photos: their wl_photo tag, the rest: wl_item). */
+export const itemKey = (kind: ItemKind, id: string) => `${kind}:${id}`.slice(0, 80);
+
+/** " (18.30.05)": the local time something was taken or written. */
+function timeTag(iso: string): string {
+  const d = new Date(iso || Date.now());
+  return isNaN(d.getTime()) ? '' : ` (${[d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join('.')})`;
 }
 
-/** Uploads one photo into its guest folder; `dataUrl` is the full photo (see lib/photos loadFullPhoto). */
-export async function uploadPhoto(token: string, folderId: string, appId: string, p: Photo, dataUrl: string): Promise<void> {
-  const m = /^data:(image\/[a-z+]+);base64,(.+)$/.exec(dataUrl);
-  if (!m) return; // not a stored photo (e.g. an old link): nothing to copy
+/** "Capture a toast mid-cheers (18.30.05).jpg" (the photo's local time). */
+export function driveFileName(p: { challenge?: string; createdAt: string }): string {
+  return `${cleanName(p.challenge ?? '', 'No challenge')}${timeTag(p.createdAt)}.jpg`;
+}
+
+/** "Voice note (18.30.05).m4a", "Message (18.30.05).txt", ... */
+export const driveItemName = (label: string, createdAt: string, ext: string) => `${label}${timeTag(createdAt)}.${ext}`;
+
+function dataUrlBytes(dataUrl: string): { mime: string; bytes: Uint8Array } | null {
+  const m = /^data:([a-z]+\/[a-z0-9.+-]+)(?:;[^,;]*)*;base64,(.+)$/i.exec(dataUrl);
+  if (!m) return null;
   const bin = atob(m[2]);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { mime: m[1], bytes };
+}
 
+/** Uploads one file into a folder, with hidden tags so it is found again and never copied twice. */
+async function uploadFile(
+  token: string,
+  file: { folderId: string; name: string; description: string; mime: string; content: Uint8Array | string; tags: Record<string, string> },
+): Promise<void> {
   const boundary = 'wl' + Math.random().toString(36).slice(2);
-  const taken = new Date(p.createdAt);
   const meta = {
-    name: driveFileName(p),
-    parents: [folderId],
-    description: [`Taken by ${p.guestName}`, p.challenge ? `Challenge: ${p.challenge}` : '', isNaN(taken.getTime()) ? '' : taken.toLocaleString()]
-      .filter(Boolean)
-      .join('\n')
-      .slice(0, 1000),
-    appProperties: { wl_event: appId.slice(0, 50), wl_photo: p.id.slice(0, 60) },
+    name: file.name,
+    parents: [file.folderId],
+    description: file.description.slice(0, 1000),
+    appProperties: file.tags,
   };
   const body = new Blob([
     `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n`,
-    `--${boundary}\r\nContent-Type: ${m[1]}\r\n\r\n`,
-    bytes,
+    `--${boundary}\r\nContent-Type: ${file.mime}\r\n\r\n`,
+    file.content as BlobPart,
     `\r\n--${boundary}--`,
   ]);
   await driveFetch(token, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
     method: 'POST',
     headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
     body,
+  });
+}
+
+/** Uploads one photo into its guest folder; `dataUrl` is the full photo (see lib/photos loadFullPhoto). */
+export async function uploadPhoto(token: string, folderId: string, appId: string, p: Photo, dataUrl: string): Promise<void> {
+  const data = dataUrlBytes(dataUrl);
+  if (!data || !data.mime.startsWith('image/')) return; // not a stored photo (e.g. an old link): nothing to copy
+  const taken = new Date(p.createdAt);
+  await uploadFile(token, {
+    folderId,
+    name: driveFileName(p),
+    description: [`Taken by ${p.guestName}`, p.challenge ? `Challenge: ${p.challenge}` : '', isNaN(taken.getTime()) ? '' : taken.toLocaleString()]
+      .filter(Boolean)
+      .join('\n'),
+    mime: data.mime,
+    content: data.bytes,
+    tags: { wl_event: appId.slice(0, 50), wl_photo: p.id.slice(0, 60) },
+  });
+}
+
+/** Uploads a voice note (as a data URL) or a written text into a guest folder. */
+export async function uploadItem(
+  token: string,
+  folderId: string,
+  appId: string,
+  item: { kind: Exclude<ItemKind, 'photo'>; id: string; name: string; description: string; dataUrl?: string; text?: string },
+): Promise<void> {
+  let mime = 'text/plain; charset=UTF-8';
+  let content: Uint8Array | string = item.text ?? '';
+  if (item.dataUrl) {
+    const data = dataUrlBytes(item.dataUrl);
+    if (!data) return; // not stored in the app (e.g. an old link): nothing to copy
+    mime = data.mime;
+    content = data.bytes;
+  }
+  await uploadFile(token, {
+    folderId,
+    name: item.name,
+    description: item.description,
+    mime,
+    content,
+    tags: { wl_event: appId.slice(0, 50), wl_item: itemKey(item.kind, item.id) },
   });
 }
 

@@ -133,6 +133,7 @@ export function GuestbookView({ appId, settings, guest, entries, isAdmin, editab
       const createdAt = new Date().toISOString();
       const batch = writeBatch(db);
       let mimeType: string | undefined;
+      let audioSize: number | undefined;
       if (audio) {
         const dataUrl = await blobToDataUrl(audio.blob);
         if (dataUrl.length > MAX_DATA_URL_CHARS) {
@@ -140,6 +141,7 @@ export function GuestbookView({ appId, settings, guest, entries, isAdmin, editab
           return;
         }
         mimeType = audio.blob.type;
+        audioSize = dataUrl.length;
         batch.set(doc(db, `apps/${appId}/guestbookAudio/${entryRef.id}`), { data: dataUrl, authorUid, createdAt });
       }
       batch.set(entryRef, {
@@ -148,6 +150,7 @@ export function GuestbookView({ appId, settings, guest, entries, isAdmin, editab
         message: message.trim(),
         hasAudio: !!audio,
         mimeType,
+        audioSize,
         authorUid,
         createdAt,
       });
