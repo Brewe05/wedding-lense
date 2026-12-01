@@ -17,6 +17,8 @@ rules_version = '2';
 //   apps/{appId}                      { name, createdAt }                      owners
 //   apps/{appId}/admins/{email}       { email, addedBy, addedAt }              owners write, event admins read
 //   apps/{appId}/settings/config      design, text and options                 everyone reads, event admins write
+//   apps/{appId}/settings/version     { settings, stories } change numbers     everyone reads, event admins write
+//   apps/{appId}/usage/storage        { bytes, updatedAt } storage estimate    couples/owners read, event admins write
 //   apps/{appId}/stories/{id}         { imageUrl, text, order, ... }           everyone reads, event admins write
 //   apps/{appId}/guests/{id}          { name, letter, createdAt }              guests create, event admins read
 //   apps/{appId}/photos/{id}          { guestId, guestName, thumb, ... }       guests create, event admins read
@@ -76,9 +78,26 @@ service cloud.firestore {
       allow read: if signedInEmail() && resource.data.email == myEmail();
     }
 
+    // Storage estimates of all events (apps/{appId}/usage/storage, only a number
+    // of bytes). Every couple and owner dashboard adds them up, because the free
+    // plan's 1 GB is shared by all events (see src/lib/storageUsage.ts).
+    match /{path=**}/usage/{docId} {
+      allow read: if signedInEmail();
+    }
+
     match /apps/{appId} {
       allow read: if isEventAdmin(appId);
       allow write: if isOwner();
+
+      match /usage/{docId} {
+        allow read: if isEventAdmin(appId);
+        allow write: if isEventAdmin(appId)
+          && docId == 'storage'
+          && request.resource.data.keys().hasOnly(['bytes', 'updatedAt'])
+          && request.resource.data.bytes is int
+          && request.resource.data.bytes >= 0
+          && isTimestamp(request.resource.data.updatedAt);
+      }
 
       match /admins/{email} {
         allow read: if isEventAdmin(appId);

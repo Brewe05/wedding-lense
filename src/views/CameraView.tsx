@@ -123,7 +123,7 @@ export function CameraView({ appId, settings, guest, count, editable, onCountCha
     // Not awaited on purpose: with a weak signal the photo is queued on the
     // phone and uploads automatically when the connection comes back.
     const batch = writeBatch(db);
-    batch.set(photoRef, { guestId: guest.id, guestName: guest.name, thumb, challenge, createdAt });
+    batch.set(photoRef, { guestId: guest.id, guestName: guest.name, thumb, challenge, createdAt, fullSize: dataUrl.length });
     batch.set(doc(db, `apps/${appId}/photoFull/${photoRef.id}`), { data: dataUrl, createdAt });
     batch.commit().catch((err) => {
       onCountChange(-1);

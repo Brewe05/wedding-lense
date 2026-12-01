@@ -30,6 +30,8 @@ export interface Photo {
   createdAt: string;
   /** The full photo was removed from Firebase to free space: it is only in the couple's Google Drive now. */
   fullInDrive?: boolean;
+  /** Size of the full photo in characters (≈ bytes), for the storage estimate. */
+  fullSize?: number;
 }
 
 export interface Story {
@@ -52,6 +54,8 @@ export interface GuestbookEntry {
   hasAudio?: boolean;
   /** The voice note was removed from Firebase to free space: it is only in the couple's Google Drive now. */
   audioInDrive?: boolean;
+  /** Size of the voice note in characters (≈ bytes), for the storage estimate. */
+  audioSize?: number;
   mimeType?: string;
   /** Private sign-in id of the phone that wrote it (only it and the admins can read the entry). */
   authorUid?: string;

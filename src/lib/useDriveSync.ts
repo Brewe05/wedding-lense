@@ -42,8 +42,11 @@ export interface DriveSync {
   stop: () => void;
   /** Full photos and voice notes that are safely in Drive and can be removed from Firebase. */
   freeable: number;
+  /** Drive is connected on this device, so Drive can be checked before removing anything. */
+  canFree: boolean;
   freeing: boolean;
-  freeUp: () => Promise<void>;
+  /** `auto`: started by the storage check (see lib/useStorageUsage), not by a button. */
+  freeUp: (auto?: boolean) => Promise<void>;
 }
 
 interface Args {
@@ -292,7 +295,7 @@ export function useDriveSync({ user, appId, appName, photos, entries, guests, se
    * photo previews and the written messages stay, so the dashboard still shows
    * everything; the full versions are then only in Drive.
    */
-  const freeUp = useCallback(async () => {
+  const freeUp = useCallback(async (auto = false) => {
     if (!token || freeing) return;
     setFreeing(true);
     try {
@@ -318,7 +321,7 @@ export function useDriveSync({ user, appId, appName, photos, entries, guests, se
         }
       }
       if (!ops.length) {
-        toast('Nothing to free up yet: only items already copied to Google Drive are removed.', 'info');
+        if (!auto) toast('Nothing to free up yet: only items already copied to Google Drive are removed.', 'info');
         return;
       }
       // Firestore allows 500 changes per batch; each item is 2 (remove + mark).
@@ -327,7 +330,12 @@ export function useDriveSync({ user, appId, appName, photos, entries, guests, se
         ops.slice(i, i + 200).forEach((op) => op(batch));
         await batch.commit();
       }
-      toast(`Freed up space: ${ops.length} full photos and voice notes are now kept only in Google Drive.`, 'success');
+      toast(
+        auto
+          ? `Firebase storage was over 80% full, so ${ops.length} full photos and voice notes already in Google Drive were removed from Firebase.`
+          : `Freed up space: ${ops.length} full photos and voice notes are now kept only in Google Drive.`,
+        'success',
+      );
     } catch (err) {
       if (err instanceof DriveAuthError) {
         forgetDriveAccess();
@@ -369,6 +377,7 @@ export function useDriveSync({ user, appId, appName, photos, entries, guests, se
     connect,
     stop,
     freeable,
+    canFree: active,
     freeing,
     freeUp,
   };

@@ -1,4 +1,4 @@
-import { CheckCircle2, ExternalLink, HardDrive, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { CheckCircle2, ExternalLink, HardDrive, Loader2, RefreshCw } from 'lucide-react';
 import type { DriveSync } from '../lib/useDriveSync';
 import { cn } from '../lib/utils';
 import { Card, ConfirmButton, smallBtn } from './fields';
@@ -67,24 +67,6 @@ export function DriveCard({ drive: d }: { drive: DriveSync }) {
         </div>
       )}
 
-      {(d.status === 'done' || d.status === 'error' || d.freeing) && d.freeable > 0 && (
-        <div className="space-y-2 p-4 rounded-btn bg-warm-cream">
-          <p className="text-sm font-sans font-semibold">Free up Firebase space</p>
-          <p className="text-xs font-sans text-warm-muted">
-            {d.freeable} full {d.freeable === 1 ? 'photo or voice note is' : 'photos and voice notes are'} safely in Google Drive. Removing them from Firebase
-            makes room on the free plan (1 GB) for more photos or your next wedding. Google Drive is checked again first, and only what it has is removed. Small
-            previews and written messages stay here; the full versions are then only in Google Drive, so don't delete them there.
-          </p>
-          <ConfirmButton
-            onConfirm={() => void d.freeUp()}
-            confirmLabel={`Remove ${d.freeable} from Firebase?`}
-            className={cn(smallBtn, 'bg-warm-olive text-on-primary')}
-          >
-            {d.freeing ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} Free up Firebase space
-          </ConfirmButton>
-        </div>
-      )}
-
       {d.status !== 'off' && (
         <div className="flex flex-wrap gap-2 pt-4 border-t border-warm-olive/10">
           {d.folderLink && (
@@ -100,7 +82,7 @@ export function DriveCard({ drive: d }: { drive: DriveSync }) {
 
       <p className="text-[11px] font-sans text-warm-muted">
         Copying runs while a couple's dashboard is open (on any device); anything missed is copied the next time. Everything is also kept here in the
-        dashboard until you use Free up Firebase space.
+        dashboard until space is freed up (see Firebase storage at the top of the dashboard).
       </p>
     </Card>
   );

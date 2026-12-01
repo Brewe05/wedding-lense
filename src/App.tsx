@@ -26,6 +26,7 @@ import type { AppVersion, Guest, GuestbookEntry, LayoutConfig, Photo, Settings, 
 import { cn, guestUrl, store, uid } from './lib/utils';
 import { reportError, toast } from './lib/toast';
 import { useDriveSync } from './lib/useDriveSync';
+import { useStorageUsage } from './lib/useStorageUsage';
 import { Toaster } from './components/Toaster';
 import { QRModal } from './components/QRModal';
 import { WelcomeOverlay, type InstallPromptEvent } from './components/WelcomeOverlay';
@@ -78,6 +79,8 @@ export default function App() {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [guests, setGuests] = useState<Guest[]>([]);
   const [apps, setApps] = useState<AppVersion[]>([]);
+  // Whether the dashboard's lists have fully arrived from the server (for the storage estimate).
+  const [loaded, setLoaded] = useState({ photos: false, guests: false, guestbook: false });
 
   const [guest, setGuest] = useState<Guest | null>(() => store.get(keys.guest(initialAppId), null));
   const [photoCount, setPhotoCount] = useState(0);
@@ -362,6 +365,7 @@ export default function App() {
   const visitorUid = authUser?.uid ?? null;
   useEffect(() => {
     setGuestbook([]);
+    setLoaded((l) => ({ ...l, guestbook: false }));
     if (!needGuestbook) return;
     const base = collection(db, `apps/${appId}/guestbook`);
     if (!isAdmin && !visitorUid) return; // signing in anonymously first
@@ -372,6 +376,7 @@ export default function App() {
         const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as GuestbookEntry);
         list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
         setGuestbook(list);
+        if (!snap.metadata.fromCache) setLoaded((l) => (l.guestbook ? l : { ...l, guestbook: true }));
       },
       (err) => reportError(err, 'Could not load the guestbook'),
     );
@@ -386,17 +391,24 @@ export default function App() {
   useEffect(() => {
     if (!isAdmin) {
       setPhotos([]);
+      setLoaded((l) => ({ ...l, photos: false, guests: false }));
       setGuests([]);
       return;
     }
     const unsubPhotos = onSnapshot(
       query(collection(db, `apps/${appId}/photos`), orderBy('createdAt', 'desc')),
-      (snap) => setPhotos(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Photo)),
+      (snap) => {
+        setPhotos(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Photo));
+        if (!snap.metadata.fromCache) setLoaded((l) => (l.photos ? l : { ...l, photos: true }));
+      },
       (err) => reportError(err, 'Could not load the photos'),
     );
     const unsubGuests = onSnapshot(
       query(collection(db, `apps/${appId}/guests`), orderBy('createdAt', 'desc')),
-      (snap) => setGuests(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Guest)),
+      (snap) => {
+        setGuests(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Guest));
+        if (!snap.metadata.fromCache) setLoaded((l) => (l.guests ? l : { ...l, guests: true }));
+      },
       (err) => reportError(err, 'Could not load the guest notes'),
     );
     return () => {
@@ -513,6 +525,19 @@ export default function App() {
     guests,
     settings,
     patchSettings,
+  });
+
+  // ---------- Firebase storage estimate; frees up space automatically at 80% (couples and owners) ----------
+  const storage = useStorageUsage({
+    enabled: isAdmin,
+    ready: isAdmin && loaded.photos && loaded.guests && loaded.guestbook,
+    appId,
+    photos,
+    entries: guestbook,
+    guests,
+    stories,
+    settings,
+    drive,
   });
 
   // ---------- "Add to home screen" ----------
@@ -663,6 +688,7 @@ export default function App() {
                     onShowQR={() => setShowQR(true)}
                     onSignOut={adminLogout}
                     drive={drive}
+                    storage={storage}
                     isOwner={isOwner}
                   />
                 </Suspense>
